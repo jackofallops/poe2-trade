@@ -484,6 +484,20 @@ func (s *Service) handlePriceCheckHotkey() {
 	}
 }
 
+// ShowOverlay brings the overlay window to the front at top-left.
+func (s *Service) ShowOverlay() {
+	s.mu.RLock()
+	win := s.win
+	showFn := s.hooks.ShowOverGame
+	s.mu.RUnlock()
+	if showFn != nil {
+		showFn()
+	} else if win != nil {
+		win.SetPosition(16, 16)
+		win.Show()
+	}
+}
+
 // HideOverlay hides the overlay window back behind the game (bound to Esc in the UI).
 func (s *Service) HideOverlay() {
 	s.mu.RLock()
