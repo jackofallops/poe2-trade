@@ -17,6 +17,7 @@ import { Call, Events } from "/wails/runtime.js";
     OpenURL: (rawURL) => callGo("OpenURL", rawURL),
     TravelToHideout: (token, fallbackURL) => callGo("TravelToHideout", token, fallbackURL),
     HideOverlay: () => callGo("HideOverlay"),
+    QuitApp: () => callGo("QuitApp"),
   });
 
   const onEvent = (name, handler) => {
@@ -682,6 +683,14 @@ import { Call, Events } from "/wails/runtime.js";
     if (svc()) svc().HideOverlay();
   });
 
+  $("notice-quit-btn").addEventListener("click", () => {
+    if (svc()) svc().QuitApp();
+  });
+
+  $("notice-dismiss-btn").addEventListener("click", () => {
+    $("app-notice").classList.add("hidden");
+  });
+
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && svc()) {
       svc().HideOverlay();
@@ -751,6 +760,10 @@ import { Call, Events } from "/wails/runtime.js";
       renderParsedItem(view, state.config ? state.config.auto_search_on_copy : true);
     });
     onEvent("trade:event", appendLogEvent);
+    onEvent("app:notice", (msg) => {
+      $("app-notice-text").textContent = String(msg || "");
+      $("app-notice").classList.remove("hidden");
+    });
     try {
       const st = await svc().GetStatus();
       applyStatus(st);

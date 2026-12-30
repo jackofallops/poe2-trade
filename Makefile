@@ -1,6 +1,6 @@
-.PHONY: test bench run build build-cli build-overlay package-darwin
+.PHONY: test bench run stop build build-cli build-overlay package-darwin
 
-VERSION ?= 0.1.2
+VERSION ?= 0.2.0
 WAILS_TAGS := production
 VERSION_PKG := github.com/jackofallops/poe2-trade/internal/version.Version
 UNAME_S := $(shell uname -s)
@@ -21,7 +21,11 @@ test:
 bench:
 	$(OVERLAY_ENV) go test -bench=. -benchmem $(TEST_LDFLAGS) ./internal/...
 
-run: build-overlay
+stop:
+	-pkill -x poe2-overlay 2>/dev/null || true
+	-pkill -f "poe2-trade.app/Contents/MacOS/poe2-trade" 2>/dev/null || true
+
+run: stop build-overlay
 	./bin/poe2-overlay
 
 build: build-cli build-overlay

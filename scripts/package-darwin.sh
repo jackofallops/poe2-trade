@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${VERSION:-0.1.2}"
+VERSION="${VERSION:-0.2.0}"
 APP_NAME="poe2-trade"
 APP_DIR="dist/${APP_NAME}.app"
 BIN_SRC="${BIN_SRC:-bin/poe2-overlay}"

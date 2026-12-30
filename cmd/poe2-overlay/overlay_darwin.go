@@ -20,8 +20,9 @@ static id gMouseMonitor = nil;
 static EventHotKeyRef gHotKeyRef = NULL;
 
 static NSWindow *poe2MainWindow(void) {
+	// Skip NSStatusBarWindow (created by the macOS System Tray) and match our overlay window by title.
 	for (NSWindow *w in [NSApp windows]) {
-		if ([w contentView] != nil) {
+		if ([[w title] isEqualToString:@"poe2-trade"] && [w contentView] != nil) {
 			return w;
 		}
 	}

@@ -503,6 +503,28 @@ func (s *Service) ShowOverlay() {
 	}
 }
 
+// NotifyVersionMismatch alerts the UI when a different binary version was launched
+// while this instance was already running.
+func (s *Service) NotifyVersionMismatch(launchedVersion string) {
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app != nil {
+		msg := fmt.Sprintf("Version v%s was launched while v%s is still running. Quit this instance and relaunch to use the new version.", launchedVersion, version.Version)
+		app.Event.Emit("app:notice", msg)
+	}
+}
+
+// QuitApp cleanly terminates the overlay application.
+func (s *Service) QuitApp() {
+	s.mu.RLock()
+	app := s.app
+	s.mu.RUnlock()
+	if app != nil {
+		app.Quit()
+	}
+}
+
 // HideOverlay hides the overlay window back behind the game (bound to Esc in the UI).
 func (s *Service) HideOverlay() {
 	s.mu.RLock()

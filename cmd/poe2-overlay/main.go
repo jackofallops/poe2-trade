@@ -36,8 +36,14 @@ func main() {
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.jackofallops.poe2-trade",
-			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+			AdditionalData: map[string]string{
+				"version": version.Version,
+			},
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
 				svc.ShowOverlay()
+				if launched := data.AdditionalData["version"]; launched != "" && launched != version.Version {
+					svc.NotifyVersionMismatch(launched)
+				}
 			},
 		},
 		Mac: application.MacOptions{

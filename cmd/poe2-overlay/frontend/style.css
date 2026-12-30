@@ -644,6 +644,22 @@ input[type="checkbox"] {
   font-size: 12px;
 }
 
+.notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: linear-gradient(90deg, rgba(64, 46, 18, 0.92) 0%, rgba(34, 24, 12, 0.95) 100%);
+  border: 1px solid var(--border-gold);
+  border-left: 3px solid var(--gold-bright);
+  color: var(--gold-bright);
+  padding: 8px 10px;
+  border-radius: 2px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.notice-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
 /* Status Footer */
 .statusbar {
   display: flex;
