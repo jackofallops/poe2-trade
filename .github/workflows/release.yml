@@ -18,10 +18,6 @@ jobs:
             goos: darwin
             goarch: arm64
             artifact: poe2-trade-darwin-arm64.zip
-          - os: macos-latest
-            goos: darwin
-            goarch: amd64
-            artifact: poe2-trade-darwin-amd64.zip
           - os: windows-latest
             goos: windows
             goarch: amd64

@@ -25,7 +25,7 @@ Grab the latest archive for your OS from the [Releases](https://github.com/jacko
 2. In-game, hover over an item and press **`Alt+E`** (or **`Ctrl+C`**).
 3. Click anywhere back in the game (or press **`Esc`**) to hide the overlay.
 
-### macOS (`poe2-trade-darwin-arm64.zip` for Apple Silicon / `amd64` for Intel)
+### macOS (`poe2-trade-darwin-arm64.zip`, Apple Silicon)
 1. Unzip and drag **`poe2-trade.app`** into `/Applications`.
 2. **First launch:** Because the app is ad-hoc signed, right-click `poe2-trade.app` → **Open** → **Open** (or run `xattr -dr com.apple.quarantine /Applications/poe2-trade.app`).
 3. **Enable `Cmd+E` auto-copy:** Grant Accessibility permission to `poe2-trade.app` in **System Settings → Privacy & Security → Accessibility**. *(Without Accessibility, `Ctrl+C` still works immediately.)*
@@ -73,7 +73,7 @@ go run ./cmd/poe2-trade watch
 
 ## Creating a Release
 
-Push a semver tag (`v0.1.0`) to trigger [.github/workflows/release.yml](.github/workflows/release.yml), which automatically builds and publishes archives for macOS (arm64 & amd64), Windows (amd64), and Linux (amd64):
+Push a semver tag (`v0.1.0`) to trigger [.github/workflows/release.yml](.github/workflows/release.yml), which automatically builds and publishes archives for macOS (Apple Silicon), Windows (amd64), and Linux (amd64):
 
 ```bash
 git tag v0.1.0
