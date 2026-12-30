@@ -18,6 +18,7 @@ import (
 	"github.com/jackofallops/poe2-trade/internal/logwatch"
 	"github.com/jackofallops/poe2-trade/internal/matcher"
 	"github.com/jackofallops/poe2-trade/internal/tradeapi"
+	"github.com/jackofallops/poe2-trade/internal/version"
 )
 
 func main() {
@@ -52,6 +53,9 @@ func main() {
 		err = runParse(args)
 	case "check":
 		err = runCheck(ctx, args)
+	case "version", "-v", "--version":
+		fmt.Printf("poe2-trade %s\n", version.Version)
+		return
 	case "-h", "--help", "help":
 		printUsage()
 		return

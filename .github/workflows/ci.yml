@@ -32,10 +32,16 @@ jobs:
       - name: Build CLI
         run: go build ./cmd/poe2-trade
 
-      - name: Build Desktop Overlay (macOS / Linux)
-        if: runner.os != 'Windows'
-        run: go build -tags desktop,production ./cmd/poe2-overlay
+      - name: Build Desktop Overlay (macOS)
+        if: runner.os == 'macOS'
+        env:
+          CGO_CFLAGS: -mmacosx-version-min=13.0
+        run: go build -tags production -ldflags '-extldflags "-mmacosx-version-min=13.0"' ./cmd/poe2-overlay
+
+      - name: Build Desktop Overlay (Linux)
+        if: runner.os == 'Linux'
+        run: go build -tags production ./cmd/poe2-overlay
 
       - name: Build Desktop Overlay (Windows)
         if: runner.os == 'Windows'
-        run: go build -tags desktop,production -ldflags "-H=windowsgui" -o poe2-overlay.exe ./cmd/poe2-overlay
+        run: go build -tags production -ldflags "-H=windowsgui" -o poe2-overlay.exe ./cmd/poe2-overlay

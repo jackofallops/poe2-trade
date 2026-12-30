@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/jackofallops/poe2-trade/internal/config"
 	"github.com/jackofallops/poe2-trade/internal/currency"
@@ -21,6 +21,7 @@ import (
 	"github.com/jackofallops/poe2-trade/internal/logwatch"
 	"github.com/jackofallops/poe2-trade/internal/matcher"
 	"github.com/jackofallops/poe2-trade/internal/tradeapi"
+	"github.com/jackofallops/poe2-trade/internal/version"
 )
 
 // ModOption is a single toggleable modifier row shown in the Price Check UI.
@@ -156,6 +157,7 @@ type RateRow struct {
 
 // AppStatus is pushed to the UI when metadata & rates finish initializing.
 type AppStatus struct {
+	Version        string            `json:"version"`
 	Leagues        []tradeapi.League `json:"leagues"`
 	Config         config.Config     `json:"config"`
 	DivineRate     float64           `json:"divine_rate"`
@@ -171,11 +173,13 @@ type AppStatus struct {
 
 const ratesMaxAge = 15 * time.Minute
 
-// Service exposes the Go core engine to the Wails v2 frontend.
+// Service exposes the Go core engine to the Wails v3 frontend.
 type Service struct {
-	mu           sync.RWMutex
-	ctx          context.Context
-	bgCancel     context.CancelFunc
+	mu             sync.RWMutex
+	app            *application.App
+	win            *application.WebviewWindow
+	ctx            context.Context
+	bgCancel       context.CancelFunc
 	logCancel    context.CancelFunc
 	cfg          config.Config
 	cfgPath      string
@@ -224,21 +228,32 @@ func buildClient(cfg config.Config) *tradeapi.Client {
 	return tradeapi.NewClient(opts...)
 }
 
-// Startup is called by Wails when the desktop window initializes.
-func (s *Service) Startup(ctx context.Context) {
+// SetApp attaches the Wails v3 application and main window handles.
+func (s *Service) SetApp(app *application.App, win *application.WebviewWindow) {
+	s.mu.Lock()
+	s.app = app
+	s.win = win
+	s.mu.Unlock()
+}
+
+// ServiceStartup is called by Wails v3 when the application starts.
+func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	s.ctx = ctx
 	bgCtx, cancel := context.WithCancel(ctx)
 	s.bgCancel = cancel
 	alwaysOnTop := s.cfg.AlwaysOnTop
 	autoHide := s.cfg.AutoHideOnBlur
+	win := s.win
 	s.mu.Unlock()
 
 	if s.hooks.SetAutoHide != nil {
 		s.hooks.SetAutoHide(autoHide)
 	}
 	if alwaysOnTop {
-		runtime.WindowSetAlwaysOnTop(ctx, true)
+		if win != nil {
+			win.SetAlwaysOnTop(true)
+		}
 		if s.hooks.Elevate != nil {
 			s.hooks.Elevate(true)
 		}
@@ -279,6 +294,7 @@ func (s *Service) Startup(ctx context.Context) {
 
 	// Keep currency exchange rates <= 15 minutes old automatically
 	go s.runRateRefreshLoop(bgCtx)
+	return nil
 }
 
 func (s *Service) runRateRefreshLoop(ctx context.Context) {
@@ -329,8 +345,8 @@ func (s *Service) ensureFreshRates(ctx context.Context) {
 	}
 }
 
-// Shutdown is called by Wails on exit.
-func (s *Service) Shutdown(_ context.Context) {
+// ServiceShutdown is called by Wails v3 on exit.
+func (s *Service) ServiceShutdown() error {
 	s.mu.Lock()
 	if s.logCancel != nil {
 		s.logCancel()
@@ -339,6 +355,7 @@ func (s *Service) Shutdown(_ context.Context) {
 		s.bgCancel()
 	}
 	s.mu.Unlock()
+	return nil
 }
 
 func (s *Service) initMetadata(ctx context.Context, force bool) {
@@ -371,10 +388,10 @@ func (s *Service) initMetadata(ctx context.Context, force bool) {
 
 func (s *Service) emitStatus() {
 	s.mu.RLock()
-	ctx := s.ctx
+	app := s.app
 	s.mu.RUnlock()
-	if ctx != nil {
-		runtime.EventsEmit(ctx, "status:ready", s.GetStatus())
+	if app != nil {
+		app.Event.Emit("status:ready", s.GetStatus())
 	}
 }
 
@@ -386,17 +403,18 @@ func (s *Service) handleClipboardItem(raw string) {
 	}
 	log.Printf("[poe2-overlay] captured item: %s (%s | %s)", view.Item.BaseType, view.Item.Rarity, view.Item.ItemClass)
 	s.mu.RLock()
-	ctx := s.ctx
+	app := s.app
+	win := s.win
 	showFn := s.hooks.ShowOverGame
 	s.mu.RUnlock()
-	if ctx != nil {
-		if showFn != nil {
-			showFn()
-		} else {
-			runtime.WindowSetPosition(ctx, 16, 16)
-			runtime.WindowShow(ctx)
-		}
-		runtime.EventsEmit(ctx, "clipboard:item", view)
+	if showFn != nil {
+		showFn()
+	} else if win != nil {
+		win.SetPosition(16, 16)
+		win.Show()
+	}
+	if app != nil {
+		app.Event.Emit("clipboard:item", view)
 	}
 }
 
@@ -411,7 +429,7 @@ func (s *Service) handlePriceCheckHotkey() {
 	isVisible := s.hooks.IsVisible
 	showFn := s.hooks.ShowOverGame
 	hideFn := s.hooks.Hide
-	ctx := s.ctx
+	win := s.win
 	s.mu.RUnlock()
 
 	if clip != nil && sendCopy != nil {
@@ -453,28 +471,29 @@ func (s *Service) handlePriceCheckHotkey() {
 	if isVisible != nil && isVisible() {
 		if hideFn != nil {
 			hideFn()
-		} else if ctx != nil {
-			runtime.WindowHide(ctx)
+		} else if win != nil {
+			win.Hide()
 		}
 		return
 	}
 	if showFn != nil {
 		showFn()
-	} else if ctx != nil {
-		runtime.WindowShow(ctx)
+	} else if win != nil {
+		win.SetPosition(16, 16)
+		win.Show()
 	}
 }
 
 // HideOverlay hides the overlay window back behind the game (bound to Esc in the UI).
 func (s *Service) HideOverlay() {
 	s.mu.RLock()
-	ctx := s.ctx
+	win := s.win
 	hideFn := s.hooks.Hide
 	s.mu.RUnlock()
 	if hideFn != nil {
 		hideFn()
-	} else if ctx != nil {
-		runtime.WindowHide(ctx)
+	} else if win != nil {
+		win.Hide()
 	}
 }
 
@@ -513,7 +532,12 @@ func (s *Service) restartLogWatcher() {
 			case <-logCtx.Done():
 				return
 			case ev := <-events:
-				runtime.EventsEmit(ctx, "trade:event", ev)
+				s.mu.RLock()
+				app := s.app
+				s.mu.RUnlock()
+				if app != nil {
+					app.Event.Emit("trade:event", ev)
+				}
 			}
 		}
 	}()
@@ -545,6 +569,7 @@ func (s *Service) GetStatus() AppStatus {
 	}
 
 	return AppStatus{
+		Version:        version.Version,
 		Leagues:        s.leagues,
 		Config:         s.cfg,
 		DivineRate:     divRate,
@@ -588,7 +613,7 @@ func (s *Service) SaveConfig(cfg config.Config) error {
 	prevLog := s.cfg.LogPath
 	prevSess := s.cfg.SessionID
 	s.cfg = cfg
-	ctx := s.ctx
+	win := s.win
 	if prevSess != cfg.SessionID {
 		s.client = buildClient(cfg)
 	}
@@ -597,11 +622,11 @@ func (s *Service) SaveConfig(cfg config.Config) error {
 	if s.hooks.SetAutoHide != nil {
 		s.hooks.SetAutoHide(cfg.AutoHideOnBlur)
 	}
-	if ctx != nil {
-		runtime.WindowSetAlwaysOnTop(ctx, cfg.AlwaysOnTop)
-		if s.hooks.Elevate != nil {
-			s.hooks.Elevate(cfg.AlwaysOnTop)
-		}
+	if win != nil {
+		win.SetAlwaysOnTop(cfg.AlwaysOnTop)
+	}
+	if s.hooks.Elevate != nil {
+		s.hooks.Elevate(cfg.AlwaysOnTop)
 	}
 	if prevLog != cfg.LogPath {
 		s.restartLogWatcher()
@@ -926,10 +951,10 @@ func (s *Service) CopyText(text string) {
 // OpenURL opens a URL in the user's default system browser.
 func (s *Service) OpenURL(rawURL string) {
 	s.mu.RLock()
-	ctx := s.ctx
+	app := s.app
 	s.mu.RUnlock()
-	if ctx != nil && rawURL != "" {
-		runtime.BrowserOpenURL(ctx, rawURL)
+	if app != nil && rawURL != "" {
+		_ = app.Browser.OpenURL(rawURL)
 	}
 }
 

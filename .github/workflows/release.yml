@@ -51,31 +51,42 @@ jobs:
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "1"
+          CGO_CFLAGS: -mmacosx-version-min=13.0
         run: |
+          VER="${GITHUB_REF_NAME#v}"
+          VPKG="github.com/jackofallops/poe2-trade/internal/version.Version"
           mkdir -p bin dist
-          go build -o bin/poe2-trade ./cmd/poe2-trade
-          go build -tags desktop,production -o bin/poe2-overlay ./cmd/poe2-overlay
+          go build -ldflags "-X ${VPKG}=${VER}" -o bin/poe2-trade ./cmd/poe2-trade
+          go build -tags production -ldflags "-X ${VPKG}=${VER} -extldflags \"-mmacosx-version-min=13.0\"" -o bin/poe2-overlay ./cmd/poe2-overlay
           chmod +x scripts/package-darwin.sh
-          VERSION="${GITHUB_REF_NAME#v}" ./scripts/package-darwin.sh
-          cp bin/poe2-trade dist/
-          (cd dist && zip -r "../${{ matrix.artifact }}" poe2-trade.app poe2-trade)
+          VERSION="${VER}" ./scripts/package-darwin.sh
+          cp bin/poe2-trade README.md LICENSE dist/
+          (cd dist && zip -r "../${{ matrix.artifact }}" poe2-trade.app poe2-trade README.md LICENSE)
 
       - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          CGO_ENABLED: "0"
         run: |
+          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $vpkg = "github.com/jackofallops/poe2-trade/internal/version.Version"
           mkdir dist
-          go build -o dist/poe2-trade.exe ./cmd/poe2-trade
-          go build -tags desktop,production -ldflags "-H=windowsgui" -o dist/poe2-overlay.exe ./cmd/poe2-overlay
+          go build -ldflags "-X ${vpkg}=${ver}" -o dist/poe2-trade.exe ./cmd/poe2-trade
+          go build -tags production -ldflags "-H=windowsgui -X ${vpkg}=${ver}" -o dist/poe2-overlay.exe ./cmd/poe2-overlay
+          Copy-Item README.md, LICENSE dist/
           Compress-Archive -Path dist/* -DestinationPath "${{ matrix.artifact }}"
 
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
+          VER="${GITHUB_REF_NAME#v}"
+          VPKG="github.com/jackofallops/poe2-trade/internal/version.Version"
           mkdir -p dist
-          go build -o dist/poe2-trade ./cmd/poe2-trade
-          go build -tags desktop,production -o dist/poe2-overlay ./cmd/poe2-overlay
-          tar -czf "${{ matrix.artifact }}" -C dist poe2-trade poe2-overlay
+          go build -ldflags "-X ${VPKG}=${VER}" -o dist/poe2-trade ./cmd/poe2-trade
+          go build -tags production -ldflags "-X ${VPKG}=${VER}" -o dist/poe2-overlay ./cmd/poe2-overlay
+          cp README.md LICENSE dist/
+          tar -czf "${{ matrix.artifact }}" -C dist poe2-trade poe2-overlay README.md LICENSE
 
       - uses: actions/upload-artifact@v4
         with:

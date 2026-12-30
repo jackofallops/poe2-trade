@@ -1,6 +1,35 @@
 (() => {
-  const svc = () => window.go && window.go.overlay && window.go.overlay.Service;
-  const rt = () => window.runtime;
+  const SERVICE_FQN = "github.com/jackofallops/poe2-trade/internal/overlay.Service";
+
+  const callGo = (method, ...args) => {
+    if (!window.wails || !window.wails.Call) {
+      return Promise.reject(new Error("Wails v3 runtime not available"));
+    }
+    return window.wails.Call.ByName(`${SERVICE_FQN}.${method}`, ...args);
+  };
+
+  const svc = () => {
+    if (!window.wails || !window.wails.Call) return null;
+    return {
+      GetStatus: () => callGo("GetStatus"),
+      SaveConfig: (cfg) => callGo("SaveConfig", cfg),
+      SetAlwaysOnTop: (enabled) => callGo("SetAlwaysOnTop", enabled),
+      SyncMetadata: () => callGo("SyncMetadata"),
+      GetRates: (league, limit) => callGo("GetRates", league, limit),
+      ParseItemText: (raw) => callGo("ParseItemText", raw),
+      SearchItem: (req) => callGo("SearchItem", req),
+      CopyText: (text) => callGo("CopyText", text),
+      OpenURL: (rawURL) => callGo("OpenURL", rawURL),
+      TravelToHideout: (token, fallbackURL) => callGo("TravelToHideout", token, fallbackURL),
+      HideOverlay: () => callGo("HideOverlay"),
+    };
+  };
+
+  const onEvent = (name, handler) => {
+    if (window.wails && window.wails.Events) {
+      window.wails.Events.On(name, (ev) => handler(ev && ev.data !== undefined ? ev.data : ev));
+    }
+  };
 
   const state = {
     config: null,
@@ -77,7 +106,10 @@
     updateConverter();
 
     $("pin-toggle").checked = !!st.config.always_on_top;
-    $("stats-count").textContent = st.stat_count ? `${st.stat_count.toLocaleString()} stats cached` : "Loading stats...";
+    const verSuffix = st.version ? ` · v${st.version}` : "";
+    $("stats-count").textContent = st.stat_count
+      ? `${st.stat_count.toLocaleString()} stats cached${verSuffix}`
+      : `Loading stats...${verSuffix}`;
     const hk = st.hotkey_label || "Cmd+E";
     $("hotkey-kbd").textContent = hk;
     if (st.needs_accessibility) {
@@ -718,16 +750,14 @@
     }
   });
 
-  // Boot Wails listeners
+  // Boot Wails v3 listeners
   window.addEventListener("DOMContentLoaded", async () => {
-    if (rt()) {
-      rt().EventsOn("status:ready", applyStatus);
-      rt().EventsOn("clipboard:item", (view) => {
-        switchTab("check");
-        renderParsedItem(view, state.config ? state.config.auto_search_on_copy : true);
-      });
-      rt().EventsOn("trade:event", appendLogEvent);
-    }
+    onEvent("status:ready", applyStatus);
+    onEvent("clipboard:item", (view) => {
+      switchTab("check");
+      renderParsedItem(view, state.config ? state.config.auto_search_on_copy : true);
+    });
+    onEvent("trade:event", appendLogEvent);
     if (svc()) {
       const st = await svc().GetStatus();
       applyStatus(st);

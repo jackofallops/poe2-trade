@@ -1,9 +1,22 @@
 .PHONY: test run build build-cli build-overlay package-darwin
 
-WAILS_TAGS := desktop,production
+VERSION ?= 0.1.0
+WAILS_TAGS := production
+VERSION_PKG := github.com/jackofallops/poe2-trade/internal/version.Version
+UNAME_S := $(shell uname -s)
+
+ifeq ($(UNAME_S),Darwin)
+  OVERLAY_ENV := CGO_CFLAGS="-mmacosx-version-min=13.0"
+  OVERLAY_LDFLAGS := -ldflags '-X $(VERSION_PKG)=$(VERSION) -extldflags "-mmacosx-version-min=13.0"'
+  TEST_LDFLAGS := -ldflags '-extldflags "-mmacosx-version-min=13.0"'
+else
+  OVERLAY_LDFLAGS := -ldflags '-X $(VERSION_PKG)=$(VERSION)'
+endif
+
+CLI_LDFLAGS := -ldflags '-X $(VERSION_PKG)=$(VERSION)'
 
 test:
-	go test -v ./...
+	$(OVERLAY_ENV) go test -race -v $(TEST_LDFLAGS) ./...
 
 run: build-overlay
 	./bin/poe2-overlay
@@ -11,11 +24,11 @@ run: build-overlay
 build: build-cli build-overlay
 
 build-cli:
-	go build -o bin/poe2-trade ./cmd/poe2-trade
+	go build $(CLI_LDFLAGS) -o bin/poe2-trade ./cmd/poe2-trade
 
 build-overlay:
-	go build -tags $(WAILS_TAGS) -o bin/poe2-overlay ./cmd/poe2-overlay
+	$(OVERLAY_ENV) go build -tags $(WAILS_TAGS) $(OVERLAY_LDFLAGS) -o bin/poe2-overlay ./cmd/poe2-overlay
 
 package-darwin: build-overlay
 	chmod +x scripts/package-darwin.sh
-	./scripts/package-darwin.sh
+	VERSION=$(VERSION) ./scripts/package-darwin.sh

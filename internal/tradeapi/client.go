@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/jackofallops/poe2-trade/internal/ratelimit"
+	"github.com/jackofallops/poe2-trade/internal/version"
 )
 
 const (
-	DefaultBaseURL   = "https://www.pathofexile.com"
-	DefaultUserAgent = "poe2-trade/0.1.0 (https://github.com/jackofallops/poe2-trade)"
-	MaxFetchBatch    = 10
+	DefaultBaseURL = "https://www.pathofexile.com"
+	MaxFetchBatch  = 10
 )
 
 // Client is a rate-limited HTTP client for the official PoE 2 Trade API.
@@ -72,7 +72,7 @@ func WithLimiter(l *ratelimit.Limiter) Option {
 func NewClient(opts ...Option) *Client {
 	c := &Client{
 		baseURL:   DefaultBaseURL,
-		userAgent: DefaultUserAgent,
+		userAgent: version.UserAgent(),
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},

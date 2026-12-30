@@ -2,13 +2,10 @@ package main
 
 import (
 	"embed"
+	"io/fs"
 	"log"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/mac"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/jackofallops/poe2-trade/internal/overlay"
 )
@@ -18,33 +15,50 @@ var assets embed.FS
 
 func main() {
 	platformInit()
+
+	frontendFS, err := fs.Sub(assets, "frontend")
+	if err != nil {
+		log.Fatalf("embed frontend: %v", err)
+	}
+
 	svc := overlay.NewService(platformHooks())
 
-	err := wails.Run(&options.App{
+	app := application.New(application.Options{
+		Name:        "poe2-trade",
+		Description: "Cross-platform Path of Exile 2 Trade Overlay",
+		Services: []application.Service{
+			application.NewService(svc),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(frontendFS),
+		},
+		Mac: application.MacOptions{
+			ActivationPolicy: application.ActivationPolicyAccessory,
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "poe2-trade",
 		Width:            680,
 		Height:           740,
 		MinWidth:         500,
 		MinHeight:        480,
 		AlwaysOnTop:      true,
-		BackgroundColour: &options.RGBA{R: 17, G: 19, B: 24, A: 245},
-		AssetServer: &assetserver.Options{
-			Assets: assets,
+		HideOnEscape:     true,
+		BackgroundColour: application.NewRGBA(11, 10, 12, 245),
+		URL:              "/",
+		Mac: application.MacWindow{
+			Appearance: application.NSAppearanceNameDarkAqua,
 		},
-		OnStartup:  svc.Startup,
-		OnShutdown: svc.Shutdown,
-		Bind: []any{
-			svc,
-		},
-		Mac: &mac.Options{
-			Appearance:           mac.NSAppearanceNameDarkAqua,
-			WebviewIsTransparent: false,
-		},
-		Windows: &windows.Options{
-			Theme: windows.Dark,
+		Windows: application.WindowsWindow{
+			Theme: application.Dark,
 		},
 	})
-	if err != nil {
+
+	svc.SetApp(app, win)
+
+	if err := app.Run(); err != nil {
 		log.Fatalf("poe2-overlay failed: %v", err)
 	}
 }
