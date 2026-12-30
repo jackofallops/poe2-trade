@@ -183,8 +183,9 @@ type Service struct {
 	logCancel    context.CancelFunc
 	cfg          config.Config
 	cfgPath      string
-	client       *tradeapi.Client
-	cache        *tradeapi.DataCache
+	client         *tradeapi.Client
+	currencyClient *currency.Client
+	cache          *tradeapi.DataCache
 	leagues      []tradeapi.League
 	statIndex    *matcher.Index
 	statCount    int
@@ -204,12 +205,13 @@ func NewService(hooks PlatformHooks) *Service {
 	cfg, _ := config.Load("")
 	cache, _ := tradeapi.NewDataCache("", tradeapi.DefaultCacheTTL)
 	return &Service{
-		cfg:          cfg,
-		cache:        cache,
-		client:       buildClient(cfg),
-		nameResolver: currency.NewNameResolver(nil),
-		rateTables:   make(map[string]*currency.RateTable),
-		hooks:        hooks,
+		cfg:            cfg,
+		cache:          cache,
+		client:         buildClient(cfg),
+		currencyClient: currency.NewClient("", os.Getenv("POE2_USER_AGENT")),
+		nameResolver:   currency.NewNameResolver(nil),
+		rateTables:     make(map[string]*currency.RateTable),
+		hooks:          hooks,
 	}
 }
 
@@ -315,7 +317,10 @@ func (s *Service) runRateRefreshLoop(ctx context.Context) {
 }
 
 func (s *Service) refreshRates(ctx context.Context) error {
-	cc := currency.NewClient("", os.Getenv("POE2_USER_AGENT"))
+	cc := s.currencyClient
+	if cc == nil {
+		cc = currency.NewClient("", os.Getenv("POE2_USER_AGENT"))
+	}
 	digest, err := cc.GetLatestDigest(ctx)
 	if err != nil {
 		return err
@@ -360,7 +365,7 @@ func (s *Service) ServiceShutdown() error {
 
 func (s *Service) initMetadata(ctx context.Context, force bool) {
 	if s.cache != nil {
-		if bundle, err := s.cache.LoadOrFetch(ctx, s.client, force); err == nil {
+		if bundle, err := s.cache.LoadCoreOrFetch(ctx, s.client, force); err == nil {
 			idx := matcher.NewIndex(bundle.Stats)
 			resolver := currency.NewNameResolver(bundle.Static)
 			statCount := 0

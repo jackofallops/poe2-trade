@@ -94,12 +94,16 @@ func (l *Limiter) nextDelay(policy string) time.Duration {
 				continue
 			}
 
-			// Count hits within this tier's sliding window.
+			// Count hits within this tier's sliding window without allocating.
 			cutoff := now.Add(-tier.Period)
-			var windowHits []time.Time
+			windowCount := 0
+			var oldest time.Time
 			for _, ts := range b.hits {
 				if ts.After(cutoff) {
-					windowHits = append(windowHits, ts)
+					if windowCount == 0 {
+						oldest = ts
+					}
+					windowCount++
 				}
 			}
 
@@ -108,17 +112,15 @@ func (l *Limiter) nextDelay(policy string) time.Duration {
 				serverHits = b.states[i].CurrentHits
 			}
 
-			effectiveHits := len(windowHits)
+			effectiveHits := windowCount
 			if serverHits > effectiveHits {
 				effectiveHits = serverHits
 			}
 
-			// Reserve 1 slot headroom if MaxHits > 1 to avoid triggering GGG penalties.
 			limit := tier.MaxHits
 			if effectiveHits >= limit {
 				var wait time.Duration
-				if len(windowHits) > 0 {
-					oldest := windowHits[0]
+				if windowCount > 0 {
 					wait = oldest.Add(tier.Period).Sub(now) + l.safetyBuffer
 				} else {
 					wait = tier.Period + l.safetyBuffer

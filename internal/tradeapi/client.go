@@ -68,13 +68,20 @@ func WithLimiter(l *ratelimit.Limiter) Option {
 	}
 }
 
-// NewClient constructs a PoE 2 Trade API client.
+// NewClient constructs a PoE 2 Trade API client with pooled HTTP/2 keep-alive connections.
 func NewClient(opts ...Option) *Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 16
+	transport.MaxIdleConnsPerHost = 8
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ForceAttemptHTTP2 = true
+
 	c := &Client{
 		baseURL:   DefaultBaseURL,
 		userAgent: version.UserAgent(),
 		httpClient: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: transport,
 		},
 		limiter: ratelimit.New(),
 	}

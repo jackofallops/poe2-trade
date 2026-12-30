@@ -203,3 +203,17 @@ func TestInvertedPolarityModMatching(t *testing.T) {
 		t.Errorf("expected negated value -20, got %+v", m.Mod.Values)
 	}
 }
+
+func BenchmarkNormalizeTemplate(b *testing.B) {
+	samples := []string{
+		"+92 to maximum Life",
+		"Adds 14 to 28 Physical Damage",
+		"+(12–18)% to Block chance",
+		"140% increased Physical Damage",
+		"Allies in your Presence Gain 25% of Damage as Extra Chaos Damage",
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = normalizeTemplate(samples[i%len(samples)])
+	}
+}

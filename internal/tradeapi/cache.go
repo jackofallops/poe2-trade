@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
 const DefaultCacheTTL = 24 * time.Hour
 
-// DataBundle holds all cached /api/trade2/data/* metadata.
+// DataBundle holds cached /api/trade2/data/* metadata.
 type DataBundle struct {
 	Leagues []League      `json:"leagues"`
 	Stats   []StatGroup   `json:"stats"`
@@ -45,44 +46,96 @@ func (dc *DataCache) Dir() string {
 	return dc.dir
 }
 
-// LoadOrFetch returns cached data if fresh, or fetches from the API and writes to disk.
-// Set forceRefresh=true to always fetch fresh metadata.
+// LoadOrFetch returns cached data if fresh, or fetches all 4 metadata endpoints in parallel
+// and writes them atomically to disk.
 func (dc *DataCache) LoadOrFetch(ctx context.Context, client *Client, forceRefresh bool) (*DataBundle, error) {
+	return dc.loadConcurrent(ctx, client, forceRefresh, true)
+}
+
+// LoadCoreOrFetch loads/fetches only the 3 endpoints needed by the overlay (leagues, stats, static),
+// skipping items.json to save startup RAM and parse time.
+func (dc *DataCache) LoadCoreOrFetch(ctx context.Context, client *Client, forceRefresh bool) (*DataBundle, error) {
+	return dc.loadConcurrent(ctx, client, forceRefresh, false)
+}
+
+func (dc *DataCache) loadConcurrent(ctx context.Context, client *Client, forceRefresh, includeItems bool) (*DataBundle, error) {
 	if err := os.MkdirAll(dc.dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create cache dir: %w", err)
 	}
 
 	bundle := &DataBundle{}
-	var err error
-
-	bundle.Leagues, err = loadOrFetchFile(dc, "leagues.json", forceRefresh, func() ([]League, error) {
-		return client.GetLeagues(ctx)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("leagues: %w", err)
+	var (
+		wg      sync.WaitGroup
+		errMu   sync.Mutex
+		firstEr error
+	)
+	recordErr := func(label string, err error) {
+		if err == nil {
+			return
+		}
+		errMu.Lock()
+		if firstEr == nil {
+			firstEr = fmt.Errorf("%s: %w", label, err)
+		}
+		errMu.Unlock()
 	}
 
-	bundle.Stats, err = loadOrFetchFile(dc, "stats.json", forceRefresh, func() ([]StatGroup, error) {
-		return client.GetStats(ctx)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("stats: %w", err)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		v, err := loadOrFetchFile(dc, "leagues.json", forceRefresh, func() ([]League, error) {
+			return client.GetLeagues(ctx)
+		})
+		if err != nil {
+			recordErr("leagues", err)
+			return
+		}
+		bundle.Leagues = v
+	}()
+
+	go func() {
+		defer wg.Done()
+		v, err := loadOrFetchFile(dc, "stats.json", forceRefresh, func() ([]StatGroup, error) {
+			return client.GetStats(ctx)
+		})
+		if err != nil {
+			recordErr("stats", err)
+			return
+		}
+		bundle.Stats = v
+	}()
+
+	go func() {
+		defer wg.Done()
+		v, err := loadOrFetchFile(dc, "static.json", forceRefresh, func() ([]StaticGroup, error) {
+			return client.GetStatic(ctx)
+		})
+		if err != nil {
+			recordErr("static", err)
+			return
+		}
+		bundle.Static = v
+	}()
+
+	if includeItems {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v, err := loadOrFetchFile(dc, "items.json", forceRefresh, func() ([]ItemGroup, error) {
+				return client.GetItems(ctx)
+			})
+			if err != nil {
+				recordErr("items", err)
+				return
+			}
+			bundle.Items = v
+		}()
 	}
 
-	bundle.Items, err = loadOrFetchFile(dc, "items.json", forceRefresh, func() ([]ItemGroup, error) {
-		return client.GetItems(ctx)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("items: %w", err)
+	wg.Wait()
+	if firstEr != nil {
+		return nil, firstEr
 	}
-
-	bundle.Static, err = loadOrFetchFile(dc, "static.json", forceRefresh, func() ([]StaticGroup, error) {
-		return client.GetStatic(ctx)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("static: %w", err)
-	}
-
 	return bundle, nil
 }
 
@@ -138,8 +191,36 @@ func loadOrFetchFile[T any](dc *DataCache, filename string, force bool, fetch fu
 	if err != nil {
 		return zero, err
 	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
+	if err := writeFileAtomic(path, raw, 0o644); err != nil {
 		return zero, fmt.Errorf("write cache %s: %w", filename, err)
 	}
 	return val, nil
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	return nil
 }

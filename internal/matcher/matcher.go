@@ -1,18 +1,10 @@
 package matcher
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/jackofallops/poe2-trade/internal/item"
 	"github.com/jackofallops/poe2-trade/internal/tradeapi"
-)
-
-var (
-	reNormNum   = regexp.MustCompile(`[+-]?\d+(?:\.\d+)?`)
-	reNormHash  = regexp.MustCompile(`[+-]?#`)
-	reMultiWS   = regexp.MustCompile(`\s+`)
-	reRollRange = regexp.MustCompile(`\([+-]?\d+(?:\.\d+)?[–-][+-]?\d+(?:\.\d+)?\)`)
 )
 
 // MatchedMod pairs a parsed item.Mod with its matched GGG stat ID (if found).
@@ -163,18 +155,130 @@ func pickBestEntry(entries []tradeapi.StatEntry) tradeapi.StatEntry {
 	return best
 }
 
+// normalizeTemplate is a single-pass, zero-regex normalizer that lowercases,
+// collapses whitespace, and converts numbers, +/-# placeholders, and "(lo-hi)" roll ranges to "#".
 func normalizeTemplate(s string) string {
-	s = strings.TrimSpace(strings.ToLower(s))
+	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}
-	// Replace "(12–18)" style ranges with "#"
-	s = reRollRange.ReplaceAllString(s, "#")
-	// Replace concrete numbers (with optional +/-) with "#"
-	s = reNormNum.ReplaceAllString(s, "#")
-	// Normalize "+#" and "-#" to "#"
-	s = reNormHash.ReplaceAllString(s, "#")
-	// Collapse whitespace
-	s = reMultiWS.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
+
+	var b strings.Builder
+	b.Grow(len(s))
+
+	n := len(s)
+	prevSpace := true // trims leading whitespace
+
+	for i := 0; i < n; {
+		c := s[i]
+
+		// Collapse ASCII whitespace
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			i++
+			continue
+		}
+
+		// Handle "(lo-hi)" or "(lo–hi)" range notation -> "#"
+		if c == '(' {
+			if end := matchRollRange(s, i); end > i {
+				b.WriteByte('#')
+				prevSpace = false
+				i = end
+				continue
+			}
+		}
+
+		// Handle optional leading +/- followed by a digit or '#'
+		if (c == '+' || c == '-') && i+1 < n {
+			next := s[i+1]
+			if next == '#' {
+				b.WriteByte('#')
+				prevSpace = false
+				i += 2
+				continue
+			}
+			if next >= '0' && next <= '9' {
+				i = skipNumber(s, i+1)
+				b.WriteByte('#')
+				prevSpace = false
+				continue
+			}
+		}
+
+		// Bare number -> "#"
+		if c >= '0' && c <= '9' {
+			i = skipNumber(s, i)
+			b.WriteByte('#')
+			prevSpace = false
+			continue
+		}
+
+		// ASCII lowercase fast path
+		if c >= 'A' && c <= 'Z' {
+			b.WriteByte(c + ('a' - 'A'))
+		} else {
+			b.WriteByte(c)
+		}
+		prevSpace = false
+		i++
+	}
+
+	out := b.String()
+	if len(out) > 0 && out[len(out)-1] == ' ' {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+func skipNumber(s string, i int) int {
+	n := len(s)
+	for i < n && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i+1 < n && s[i] == '.' && s[i+1] >= '0' && s[i+1] <= '9' {
+		i++
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	return i
+}
+
+// matchRollRange matches "([+-]?num[-–][+-]?num)" starting at s[i]=='(' and returns the index after ')'.
+func matchRollRange(s string, i int) int {
+	n := len(s)
+	j := i + 1
+	if j < n && (s[j] == '+' || s[j] == '-') {
+		j++
+	}
+	if j >= n || s[j] < '0' || s[j] > '9' {
+		return i
+	}
+	j = skipNumber(s, j)
+	if j >= n {
+		return i
+	}
+	// Match ASCII '-' or UTF-8 en-dash '–' (0xE2 0x80 0x93)
+	if s[j] == '-' {
+		j++
+	} else if j+2 < n && s[j] == 0xE2 && s[j+1] == 0x80 && s[j+2] == 0x93 {
+		j += 3
+	} else {
+		return i
+	}
+	if j < n && (s[j] == '+' || s[j] == '-') {
+		j++
+	}
+	if j >= n || s[j] < '0' || s[j] > '9' {
+		return i
+	}
+	j = skipNumber(s, j)
+	if j < n && s[j] == ')' {
+		return j + 1
+	}
+	return i
 }

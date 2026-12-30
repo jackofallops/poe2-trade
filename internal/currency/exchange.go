@@ -48,7 +48,7 @@ type Client struct {
 	httpClient *http.Client
 }
 
-// NewClient creates a Currency Exchange CDN client.
+// NewClient creates a Currency Exchange CDN client with pooled HTTP/2 keep-alive connections.
 func NewClient(baseURL, userAgent string) *Client {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = DefaultCDNBaseURL
@@ -56,11 +56,18 @@ func NewClient(baseURL, userAgent string) *Client {
 	if strings.TrimSpace(userAgent) == "" {
 		userAgent = "poe2-trade/0.1.0 (https://github.com/jackofallops/poe2-trade)"
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 8
+	transport.MaxIdleConnsPerHost = 4
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ForceAttemptHTTP2 = true
+
 	return &Client{
 		baseURL:   strings.TrimRight(baseURL, "/"),
 		userAgent: userAgent,
 		httpClient: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: transport,
 		},
 	}
 }

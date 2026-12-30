@@ -3,6 +3,7 @@ package tradeapi
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -14,6 +15,9 @@ var (
 // CleanPoE2Markup converts PoE 2 inline keyword markup like "[Resistances|Chaos Resistance]"
 // or "[Armour]" into clean display text.
 func CleanPoE2Markup(s string) string {
+	if !strings.ContainsRune(s, '[') {
+		return s
+	}
 	s = rePoE2BracketPipe.ReplaceAllString(s, "$1")
 	s = rePoE2BracketSolo.ReplaceAllString(s, "$1")
 	return s

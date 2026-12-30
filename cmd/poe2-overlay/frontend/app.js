@@ -461,7 +461,7 @@ import { Call, Events } from "/wails/runtime.js";
   function renderRates() {
     const q = $("rates-filter").value.trim().toLowerCase();
     const tbody = $("rates-body");
-    tbody.innerHTML = "";
+    const frag = document.createDocumentFragment();
     const filtered = state.rates.filter(
       (r) => !q || r.base.toLowerCase().includes(q) || r.quote.toLowerCase().includes(q)
     );
@@ -473,8 +473,9 @@ import { Call, Events } from "/wails/runtime.js";
         <td>${escapeHTML(r.quote)}</td>
         <td class="muted">${r.volume_base.toLocaleString()} / ${r.volume_quote.toLocaleString()}</td>
       `;
-      tbody.appendChild(tr);
+      frag.appendChild(tr);
     });
+    tbody.replaceChildren(frag);
   }
 
   function appendLogEvent(ev) {
