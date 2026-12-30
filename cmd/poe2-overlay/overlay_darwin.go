@@ -13,47 +13,34 @@ package main
 
 extern void goOnDarwinHotkey(void);
 
-@interface POE2OverlayPanel : NSPanel <NSWindowDelegate>
-@end
-
-static POE2OverlayPanel *gOverlayPanel = nil;
 static BOOL gOverlayPinned = YES;
 static BOOL gAutoHide = YES;
 static NSTimeInterval gLastShownAt = 0;
 static id gMouseMonitor = nil;
 static EventHotKeyRef gHotKeyRef = NULL;
 
+static NSWindow *poe2MainWindow(void) {
+	for (NSWindow *w in [NSApp windows]) {
+		if ([w contentView] != nil) {
+			return w;
+		}
+	}
+	return nil;
+}
+
 static void poe2AutoHideIfOutside(void) {
-	if (!gAutoHide || !gOverlayPanel || ![gOverlayPanel isVisible]) {
+	NSWindow *win = poe2MainWindow();
+	if (!gAutoHide || !win || ![win isVisible]) {
 		return;
 	}
 	if ([[NSProcessInfo processInfo] systemUptime] - gLastShownAt < 0.25) {
 		return;
 	}
 	NSPoint mouseLoc = [NSEvent mouseLocation];
-	if (!NSPointInRect(mouseLoc, [gOverlayPanel frame])) {
-		[gOverlayPanel orderOut:nil];
+	if (!NSPointInRect(mouseLoc, [win frame])) {
+		[win orderOut:nil];
 	}
 }
-
-@implementation POE2OverlayPanel
-- (BOOL)canBecomeKeyWindow {
-	return YES;
-}
-- (BOOL)canBecomeMainWindow {
-	return NO;
-}
-- (void)windowDidResignKey:(NSNotification *)notification {
-	if (gAutoHide && gOverlayPanel && [gOverlayPanel isVisible]) {
-		if ([[NSProcessInfo processInfo] systemUptime] - gLastShownAt >= 0.25) {
-			[gOverlayPanel orderOut:nil];
-		}
-	}
-}
-- (void)windowWillClose:(NSNotification *)notification {
-	[NSApp terminate:nil];
-}
-@end
 
 static OSStatus poe2HotKeyHandler(EventHandlerCallRef nextHandler, EventRef theEvent, void *userData) {
 	goOnDarwinHotkey();
@@ -102,7 +89,7 @@ static void poe2SendCopyKey(int useCmd) {
 		if ((cur & kCGEventFlagMaskCommand) == 0) {
 			break;
 		}
-		usleep(15000); // 15ms
+		usleep(15000);
 	}
 
 	CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
@@ -123,11 +110,6 @@ static void poe2SendCopyKey(int useCmd) {
 	CFRelease(src);
 }
 
-static void poe2InitDarwinApp(void) {
-	[NSApplication sharedApplication];
-	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-}
-
 static void poe2EnsureMouseMonitor(void) {
 	if (gMouseMonitor != nil) return;
 	gMouseMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
@@ -138,28 +120,8 @@ static void poe2EnsureMouseMonitor(void) {
 		}];
 }
 
-static void poe2ApplyPanelLevel(BOOL pinned) {
-	gOverlayPinned = pinned;
-	if (!gOverlayPanel) return;
-	if (pinned) {
-		[gOverlayPanel setFloatingPanel:YES];
-		[gOverlayPanel setLevel:NSScreenSaverWindowLevel];
-		[gOverlayPanel setCollectionBehavior:
-			NSWindowCollectionBehaviorCanJoinAllSpaces |
-			NSWindowCollectionBehaviorFullScreenAuxiliary |
-			NSWindowCollectionBehaviorStationary |
-			NSWindowCollectionBehaviorIgnoresCycle];
-		[gOverlayPanel setHidesOnDeactivate:NO];
-	} else {
-		[gOverlayPanel setFloatingPanel:NO];
-		[gOverlayPanel setLevel:NSNormalWindowLevel];
-		[gOverlayPanel setCollectionBehavior:NSWindowCollectionBehaviorDefault];
-	}
-}
-
 static void poe2PositionTopLeft(NSWindow *win) {
 	if (!win) return;
-	// Pick the screen currently under the mouse cursor (active display in multi-monitor setups).
 	NSPoint mouse = [NSEvent mouseLocation];
 	NSScreen *target = [NSScreen mainScreen];
 	for (NSScreen *scr in [NSScreen screens]) {
@@ -178,94 +140,76 @@ static void poe2PositionTopLeft(NSWindow *win) {
 	[win setFrameOrigin:NSMakePoint(x, y)];
 }
 
-static void poe2EnsurePanel(void) {
-	if (gOverlayPanel != nil) return;
-
-	NSWindow *orig = nil;
-	for (NSWindow *w in [NSApp windows]) {
-		if (w != gOverlayPanel && [w contentView] != nil) {
-			orig = w;
-			break;
-		}
+static void poe2ApplyPanelLevel(NSWindow *win, BOOL pinned) {
+	if (!win) return;
+	if (pinned) {
+		[win setLevel:NSScreenSaverWindowLevel];
+		[win setCollectionBehavior:
+			NSWindowCollectionBehaviorCanJoinAllSpaces |
+			NSWindowCollectionBehaviorFullScreenAuxiliary |
+			NSWindowCollectionBehaviorStationary |
+			NSWindowCollectionBehaviorIgnoresCycle];
+		[win setHidesOnDeactivate:NO];
+	} else {
+		[win setLevel:NSNormalWindowLevel];
+		[win setCollectionBehavior:NSWindowCollectionBehaviorDefault];
 	}
-	if (!orig) return;
-
-	NSRect frame = [orig frame];
-	NSView *content = [orig contentView];
-	[orig setContentView:[[NSView alloc] initWithFrame:NSZeroRect]];
-	[orig orderOut:nil];
-
-	NSWindowStyleMask mask =
-		NSWindowStyleMaskTitled |
-		NSWindowStyleMaskClosable |
-		NSWindowStyleMaskResizable |
-		NSWindowStyleMaskNonactivatingPanel;
-
-	gOverlayPanel = [[POE2OverlayPanel alloc]
-		initWithContentRect:frame
-		styleMask:mask
-		backing:NSBackingStoreBuffered
-		defer:NO];
-
-	[gOverlayPanel setTitle:@"poe2-trade"];
-	[gOverlayPanel setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
-	[gOverlayPanel setBackgroundColor:[NSColor colorWithRed:11.0/255.0 green:10.0/255.0 blue:12.0/255.0 alpha:0.96]];
-	[gOverlayPanel setBecomesKeyOnlyIfNeeded:YES];
-	[gOverlayPanel setDelegate:gOverlayPanel];
-	[gOverlayPanel setContentView:content];
-
-	poe2ApplyPanelLevel(gOverlayPinned);
-	poe2PositionTopLeft(gOverlayPanel);
-	poe2EnsureMouseMonitor();
-	gLastShownAt = [[NSProcessInfo processInfo] systemUptime];
-	[gOverlayPanel orderFrontRegardless];
 }
 
 static void poe2SetAutoHide(int enabled) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		gAutoHide = (enabled != 0);
+		poe2EnsureMouseMonitor();
 	});
 }
 
 static void poe2ElevateOverlay(int enabled) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		gOverlayPinned = (enabled != 0);
-		poe2EnsurePanel();
-		poe2ApplyPanelLevel(gOverlayPinned);
+		poe2EnsureMouseMonitor();
+		NSWindow *win = poe2MainWindow();
+		if (win) {
+			poe2ApplyPanelLevel(win, gOverlayPinned);
+			poe2PositionTopLeft(win);
+		}
 	});
 }
 
 static void poe2ShowOverGame(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
-		poe2EnsurePanel();
-		poe2ApplyPanelLevel(YES);
-		if (gOverlayPanel) {
-			poe2PositionTopLeft(gOverlayPanel);
+		poe2EnsureMouseMonitor();
+		NSWindow *win = poe2MainWindow();
+		if (win) {
+			poe2ApplyPanelLevel(win, gOverlayPinned);
+			poe2PositionTopLeft(win);
 			gLastShownAt = [[NSProcessInfo processInfo] systemUptime];
-			if (![gOverlayPanel isOnActiveSpace]) {
-				[gOverlayPanel orderOut:nil];
+			if (![win isOnActiveSpace]) {
+				[win orderOut:nil];
 			}
-			[gOverlayPanel orderFrontRegardless];
+			[win orderFrontRegardless];
 		}
 	});
 }
 
 static void poe2HideOverlay(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (gOverlayPanel) {
-			[gOverlayPanel orderOut:nil];
+		NSWindow *win = poe2MainWindow();
+		if (win) {
+			[win orderOut:nil];
 		}
 	});
 }
 
 static int poe2IsOverlayVisible(void) {
 	__block int vis = 0;
+	void (^check)(void) = ^{
+		NSWindow *win = poe2MainWindow();
+		vis = (win && [win isVisible]) ? 1 : 0;
+	};
 	if ([NSThread isMainThread]) {
-		vis = (gOverlayPanel && [gOverlayPanel isVisible]) ? 1 : 0;
+		check();
 	} else {
-		dispatch_sync(dispatch_get_main_queue(), ^{
-			vis = (gOverlayPanel && [gOverlayPanel isVisible]) ? 1 : 0;
-		});
+		dispatch_sync(dispatch_get_main_queue(), check);
 	}
 	return vis;
 }
@@ -276,9 +220,7 @@ import (
 	"github.com/jackofallops/poe2-trade/internal/overlay"
 )
 
-func platformInit() {
-	C.poe2InitDarwinApp()
-}
+func platformInit() {}
 
 func platformHooks() overlay.PlatformHooks {
 	return overlay.PlatformHooks{

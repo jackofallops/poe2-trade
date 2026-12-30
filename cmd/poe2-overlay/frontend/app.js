@@ -1,34 +1,26 @@
+import { Call, Events } from "/wails/runtime.js";
+
 (() => {
   const SERVICE_FQN = "github.com/jackofallops/poe2-trade/internal/overlay.Service";
 
-  const callGo = (method, ...args) => {
-    if (!window.wails || !window.wails.Call) {
-      return Promise.reject(new Error("Wails v3 runtime not available"));
-    }
-    return window.wails.Call.ByName(`${SERVICE_FQN}.${method}`, ...args);
-  };
+  const callGo = (method, ...args) => Call.ByName(`${SERVICE_FQN}.${method}`, ...args);
 
-  const svc = () => {
-    if (!window.wails || !window.wails.Call) return null;
-    return {
-      GetStatus: () => callGo("GetStatus"),
-      SaveConfig: (cfg) => callGo("SaveConfig", cfg),
-      SetAlwaysOnTop: (enabled) => callGo("SetAlwaysOnTop", enabled),
-      SyncMetadata: () => callGo("SyncMetadata"),
-      GetRates: (league, limit) => callGo("GetRates", league, limit),
-      ParseItemText: (raw) => callGo("ParseItemText", raw),
-      SearchItem: (req) => callGo("SearchItem", req),
-      CopyText: (text) => callGo("CopyText", text),
-      OpenURL: (rawURL) => callGo("OpenURL", rawURL),
-      TravelToHideout: (token, fallbackURL) => callGo("TravelToHideout", token, fallbackURL),
-      HideOverlay: () => callGo("HideOverlay"),
-    };
-  };
+  const svc = () => ({
+    GetStatus: () => callGo("GetStatus"),
+    SaveConfig: (cfg) => callGo("SaveConfig", cfg),
+    SetAlwaysOnTop: (enabled) => callGo("SetAlwaysOnTop", enabled),
+    SyncMetadata: () => callGo("SyncMetadata"),
+    GetRates: (league, limit) => callGo("GetRates", league, limit),
+    ParseItemText: (raw) => callGo("ParseItemText", raw),
+    SearchItem: (req) => callGo("SearchItem", req),
+    CopyText: (text) => callGo("CopyText", text),
+    OpenURL: (rawURL) => callGo("OpenURL", rawURL),
+    TravelToHideout: (token, fallbackURL) => callGo("TravelToHideout", token, fallbackURL),
+    HideOverlay: () => callGo("HideOverlay"),
+  });
 
   const onEvent = (name, handler) => {
-    if (window.wails && window.wails.Events) {
-      window.wails.Events.On(name, (ev) => handler(ev && ev.data !== undefined ? ev.data : ev));
-    }
+    Events.On(name, (ev) => handler(ev && ev.data !== undefined ? ev.data : ev));
   };
 
   const state = {
@@ -750,17 +742,24 @@
     }
   });
 
-  // Boot Wails v3 listeners
-  window.addEventListener("DOMContentLoaded", async () => {
+  // Boot Wails v3 listeners (ES modules are deferred, so DOM is already parsed)
+  const boot = async () => {
     onEvent("status:ready", applyStatus);
     onEvent("clipboard:item", (view) => {
       switchTab("check");
       renderParsedItem(view, state.config ? state.config.auto_search_on_copy : true);
     });
     onEvent("trade:event", appendLogEvent);
-    if (svc()) {
+    try {
       const st = await svc().GetStatus();
       applyStatus(st);
+    } catch (err) {
+      setStatus(`Init error: ${err}`);
     }
-  });
+  };
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
 })();

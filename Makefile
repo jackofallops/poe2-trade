@@ -1,6 +1,6 @@
 .PHONY: test run build build-cli build-overlay package-darwin
 
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 WAILS_TAGS := production
 VERSION_PKG := github.com/jackofallops/poe2-trade/internal/version.Version
 UNAME_S := $(shell uname -s)

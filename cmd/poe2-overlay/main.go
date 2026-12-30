@@ -34,7 +34,7 @@ func main() {
 		},
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyAccessory,
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
@@ -49,7 +49,18 @@ func main() {
 		BackgroundColour: application.NewRGBA(11, 10, 12, 245),
 		URL:              "/",
 		Mac: application.MacWindow{
-			Appearance: application.NSAppearanceNameDarkAqua,
+			Appearance:  application.NSAppearanceNameDarkAqua,
+			WindowClass: application.MacWindowClassPanel,
+			WindowLevel: application.MacWindowLevelScreenSaver,
+			CollectionBehavior: application.MacWindowCollectionBehaviorCanJoinAllSpaces |
+				application.MacWindowCollectionBehaviorFullScreenAuxiliary |
+				application.MacWindowCollectionBehaviorStationary |
+				application.MacWindowCollectionBehaviorIgnoresCycle,
+			PanelPreferences: application.MacPanelPreferences{
+				FloatingPanel:          true,
+				BecomesKeyOnlyIfNeeded: true,
+				NonActivating:          true,
+			},
 		},
 		Windows: application.WindowsWindow{
 			Theme: application.Dark,
