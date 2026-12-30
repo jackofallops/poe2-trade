@@ -32,7 +32,7 @@ Grab the latest archive for your OS from the [Releases](https://github.com/jacko
 4. In-game, hover over an item and press **`Cmd+E`** (or **`Ctrl+C`**).
 
 ### Linux (`poe2-trade-linux-amd64.tar.gz`)
-1. Extract and run `./poe2-overlay` (requires GTK 3 & WebKitGTK 4.1).
+1. Extract and run `./poe2-overlay` (requires GTK 4 & WebKitGTK 6.0).
 2. On **X11 / XWayland**, press **`Alt+E`** or **`Ctrl+C`** over an item. On pure **Wayland**, press **`Ctrl+C`** (or use the Manual Item Paste box).
 
 ### Optional: 1-Click "Travel to Hideout"
