@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>poe2-trade</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">poe2-trade</span>
+      <span id="divine-pill" class="pill pill-divine muted" title="Live Currency Exchange rate (refreshed every 15m)">1 Div = -- ex</span>
+      <span id="chaos-pill" class="pill pill-chaos muted hidden" title="Live Currency Exchange rate (refreshed every 15m)">1 Chaos = -- ex</span>
+    </div>
+    <div class="topbar-controls">
+      <select id="league-select" title="Active League"></select>
+      <label class="toggle-chip" title="Keep overlay above game window">
+        <input type="checkbox" id="pin-toggle" checked />
+        <span>Pin</span>
+      </label>
+      <button id="sync-btn" class="btn btn-sm" title="Refresh GGG trade2 metadata">Sync</button>
+      <button id="hide-btn" class="btn btn-sm" title="Hide overlay back to game (Esc)">Hide</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="check">Price Check</button>
+    <button class="tab" data-tab="rates">Currency Rates</button>
+    <button class="tab" data-tab="log">Trade Log <span id="log-badge" class="badge hidden">0</span></button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <main class="content">
+    <!-- PRICE CHECK TAB -->
+    <section id="tab-check" class="panel active">
+      <div id="empty-state" class="card empty-state">
+        <p class="empty-title">Hover an item in Path of Exile 2 and press <kbd id="hotkey-kbd">Cmd+E</kbd></p>
+        <p class="muted" id="clip-status">Waiting for hotkey &amp; clipboard listener...</p>
+      </div>
+
+      <div id="item-workspace" class="hidden">
+        <div id="item-header" class="card item-header">
+          <div>
+            <div id="item-title" class="item-title"></div>
+            <div id="item-subtitle" class="item-subtitle"></div>
+            <div id="item-badges" class="item-badges"></div>
+            <div id="item-flavour" class="item-flavour hidden"></div>
+          </div>
+          <div id="item-metrics" class="item-metrics"></div>
+        </div>
+
+        <div class="card">
+          <div class="section-row">
+            <span class="section-label">Modifiers &amp; Filters</span>
+            <div class="row-actions">
+              <label class="toggle-inline">
+                <input type="checkbox" id="ilvl-toggle" />
+                <span>Min iLvl</span>
+              </label>
+              <label id="sockets-wrap" class="toggle-inline hidden">
+                <input type="checkbox" id="sockets-toggle" />
+                <span id="sockets-label">Sockets</span>
+              </label>
+              <label id="quality-wrap" class="toggle-inline hidden">
+                <input type="checkbox" id="quality-toggle" />
+                <span id="quality-label">Quality</span>
+              </label>
+              <label id="dps-wrap" class="toggle-inline hidden">
+                <input type="checkbox" id="dps-toggle" />
+                <span id="dps-label">DPS</span>
+              </label>
+              <select id="corrupted-select" title="Corrupted filter">
+                <option value="any">Corrupted: Any</option>
+                <option value="false">Un-corrupted</option>
+                <option value="true">Corrupted</option>
+              </select>
+              <button id="search-btn" class="btn btn-primary">Search</button>
+              <button id="open-trade-btn" class="btn hidden">Open on Trade Site</button>
+            </div>
+          </div>
+          <div id="mod-list" class="mod-list"></div>
+        </div>
+
+        <div id="results-card" class="card hidden">
+          <div class="section-row">
+            <span id="results-summary" class="section-label">Listings</span>
+            <span id="results-total" class="muted"></span>
+          </div>
+          <div id="price-banner" class="price-banner hidden"></div>
+          <div id="results-error" class="error-box hidden"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Price</th>
+                  <th>Item</th>
+                  <th>Seller</th>
+                  <th>Age</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="listings-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <details id="debug-card" class="card debug-card hidden">
+          <summary>
+            <span>Debug Inspector (Sent &amp; Received Data)</span>
+            <button id="copy-debug-btn" type="button" class="btn btn-sm">Copy Debug JSON</button>
+          </summary>
+          <div class="debug-sections">
+            <div class="debug-label">Sent Search Query</div>
+            <pre id="debug-sent" class="debug-pre"></pre>
+            <div class="debug-label">Received Search &amp; Listings</div>
+            <pre id="debug-recv" class="debug-pre"></pre>
+          </div>
+        </details>
+      </div>
+
+      <details class="card manual-paste">
+        <summary>Manual Item Paste (for testing or Wayland)</summary>
+        <textarea id="paste-input" rows="6" placeholder="Paste PoE 2 Ctrl+C item text here..."></textarea>
+        <div class="paste-actions">
+          <button id="parse-paste-btn" class="btn btn-sm">Parse &amp; Check</button>
+        </div>
+      </details>
+    </section>
+
+    <!-- CURRENCY RATES TAB -->
+    <section id="tab-rates" class="panel">
+      <div class="card converter-card">
+        <div class="section-row">
+          <span class="section-label">Quick Currency Converter</span>
+          <span id="rates-freshness" class="muted">Live ≤ 15m</span>
+        </div>
+        <div class="converter-row">
+          <input type="number" id="conv-amount" class="input" value="1" min="0" step="any" />
+          <select id="conv-currency" class="input">
+            <option value="divine">Divine Orb</option>
+            <option value="exalted">Exalted Orb</option>
+            <option value="chaos">Chaos Orb</option>
+          </select>
+          <span class="conv-eq">=</span>
+          <div id="conv-output" class="conv-output">--</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-row">
+          <input type="text" id="rates-filter" class="input" placeholder="Filter currency (e.g. Divine, Chaos, Annul)..." />
+          <button id="refresh-rates-btn" class="btn btn-sm">Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Base</th>
+                <th>Rate</th>
+                <th>Quote</th>
+                <th>Volume</th>
+              </tr>
+            </thead>
+            <tbody id="rates-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRADE LOG TAB -->
+    <section id="tab-log" class="panel">
+      <div class="card">
+        <div class="section-row">
+          <span class="section-label">Client.txt Live Feed</span>
+          <span id="log-status" class="muted">Not connected</span>
+        </div>
+        <div id="log-feed" class="log-feed">
+          <div class="muted">Waiting for trade whispers and area events...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="tab-settings" class="panel">
+      <form id="settings-form" class="card settings-form">
+        <div class="form-row">
+          <label for="cfg-status">Listing Status</label>
+          <select id="cfg-status" class="input">
+            <option value="online">Online</option>
+            <option value="securable">Instant Buyout (Securable)</option>
+            <option value="available">Online or Instant Buyout</option>
+            <option value="any">Any (including Offline)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="cfg-tolerance">Roll Tolerance (0.0 – 1.0)</label>
+          <input type="number" id="cfg-tolerance" class="input" step="0.05" min="0" max="1" />
+        </div>
+        <div class="form-row">
+          <label for="cfg-limit">Max Listings to Fetch</label>
+          <input type="number" id="cfg-limit" class="input" min="1" max="40" />
+        </div>
+        <div class="form-row">
+          <label for="cfg-logpath">Client.txt Path</label>
+          <input type="text" id="cfg-logpath" class="input" placeholder="/path/to/Path of Exile 2/logs/Client.txt" />
+        </div>
+        <div class="form-row">
+          <label for="cfg-sessid">POESESSID (Optional)</label>
+          <input type="password" id="cfg-sessid" class="input" placeholder="Optional for account-scoped rate limits" />
+        </div>
+        <div class="form-checks">
+          <label><input type="checkbox" id="cfg-pseudo" /> Prefer Pseudo-Stats (Total Elemental Res, etc.)</label>
+          <label><input type="checkbox" id="cfg-autosearch" /> Auto-Search on Ctrl+C</label>
+          <label><input type="checkbox" id="cfg-autohide" /> Auto-Hide when clicking back into game</label>
+          <label><input type="checkbox" id="cfg-ontop" /> Always On Top</label>
+          <label><input type="checkbox" id="cfg-debug" /> Debug Mode (inspect &amp; log sent/received API payloads)</label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+          <span id="settings-msg" class="muted"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="status-text">Initializing...</span>
+    <span id="stats-count" class="muted"></span>
+  </footer>
+
+  <div id="item-tooltip" class="poe-tooltip hidden" role="tooltip"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
