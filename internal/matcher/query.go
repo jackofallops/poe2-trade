@@ -21,8 +21,22 @@ type QueryOptions struct {
 	IncludeQuality bool
 	// MinSockets adds an equipment rune_sockets min filter when > 0.
 	MinSockets int
-	// MinDPS adds an equipment dps min filter when > 0.
+	// MinDPS / MaxDPS add equipment dps bounds when > 0.
 	MinDPS float64
+	MaxDPS float64
+	// Waystone map_filters overrides (0 = omit)
+	MinWaystoneIIR     int
+	MaxWaystoneIIR     int
+	MinWaystoneDrop    int
+	MaxWaystoneDrop    int
+	MinWaystonePack    int
+	MaxWaystonePack    int
+	MinWaystoneRevives int
+	MaxWaystoneRevives int
+	MinMonsterEff      int
+	MaxMonsterEff      int
+	MinMonsterRarity   int
+	MaxMonsterRarity   int
 	// CorruptedMode is "", "any", "true", or "false". If empty, falls back to IncludeCorrupted / it.Corrupted.
 	CorruptedMode string
 	// IncludeCorrupted explicitly filters corrupted status when false; always filters if item is corrupted.
@@ -88,7 +102,8 @@ func BuildQuery(it *item.Item, matched []MatchedMod, opts QueryOptions) *tradeap
 		}
 		hasFilters = true
 	default:
-		// Magic / Rare: match by category (or BaseType fallback).
+		// Magic / Rare: match by category (or BaseType fallback for non-Magic items,
+		// since Magic BaseTypes contain prefix/suffix names that GGG rejects in `type`).
 		if cat := mapItemClassToCategory(it.ItemClass); cat != "" {
 			filters.TypeFilters = &tradeapi.TypeFiltersSection{
 				Filters: tradeapi.TypeFilterItems{
@@ -96,20 +111,52 @@ func BuildQuery(it *item.Item, matched []MatchedMod, opts QueryOptions) *tradeap
 				},
 			}
 			hasFilters = true
-		} else if it.BaseType != "" {
+		} else if it.BaseType != "" && it.Rarity != item.RarityMagic {
 			req.Query.Type = cleanBaseType(it.BaseType)
 		}
 	}
 
-	// Waystone tier filter (exact tier match: min == max)
-	if it.Waystone != nil && it.Waystone.Tier > 0 {
-		tier := float64(it.Waystone.Tier)
-		filters.MapFilters = &tradeapi.MapFiltersSection{
-			Filters: tradeapi.MapFilterItems{
-				MapTier: &tradeapi.MinMax{Min: &tier, Max: &tier},
-			},
+	// Waystone filters (exact tier match: min == max, plus optional IIR/Drop/Pack/Revives/Effectiveness/MonsterRarity)
+	ensureMapFilters := func() *tradeapi.MapFilterItems {
+		if filters.MapFilters == nil {
+			filters.MapFilters = &tradeapi.MapFiltersSection{}
 		}
 		hasFilters = true
+		return &filters.MapFilters.Filters
+	}
+	if it.Waystone != nil && it.Waystone.Tier > 0 {
+		tier := float64(it.Waystone.Tier)
+		ensureMapFilters().MapTier = &tradeapi.MinMax{Min: &tier, Max: &tier}
+	}
+	intRange := func(minV, maxV int) *tradeapi.MinMax {
+		mm := &tradeapi.MinMax{}
+		if minV > 0 {
+			v := float64(minV)
+			mm.Min = &v
+		}
+		if maxV > 0 && maxV >= minV {
+			v := float64(maxV)
+			mm.Max = &v
+		}
+		return mm
+	}
+	if opts.MinWaystoneIIR > 0 || opts.MaxWaystoneIIR > 0 {
+		ensureMapFilters().MapIIR = intRange(opts.MinWaystoneIIR, opts.MaxWaystoneIIR)
+	}
+	if opts.MinWaystoneDrop > 0 || opts.MaxWaystoneDrop > 0 {
+		ensureMapFilters().MapBonus = intRange(opts.MinWaystoneDrop, opts.MaxWaystoneDrop)
+	}
+	if opts.MinWaystonePack > 0 || opts.MaxWaystonePack > 0 {
+		ensureMapFilters().MapPackSize = intRange(opts.MinWaystonePack, opts.MaxWaystonePack)
+	}
+	if opts.MinWaystoneRevives > 0 || opts.MaxWaystoneRevives > 0 {
+		ensureMapFilters().MapRevives = intRange(opts.MinWaystoneRevives, opts.MaxWaystoneRevives)
+	}
+	if opts.MinMonsterEff > 0 || opts.MaxMonsterEff > 0 {
+		ensureMapFilters().MapMagicMonsters = intRange(opts.MinMonsterEff, opts.MaxMonsterEff)
+	}
+	if opts.MinMonsterRarity > 0 || opts.MaxMonsterRarity > 0 {
+		ensureMapFilters().MapRareMonsters = intRange(opts.MinMonsterRarity, opts.MaxMonsterRarity)
 	}
 
 	// Item level & Quality filters
@@ -139,12 +186,20 @@ func BuildQuery(it *item.Item, matched []MatchedMod, opts QueryOptions) *tradeap
 		filters.EquipmentFilters.Filters.RuneSockets = &tradeapi.MinMax{Min: &s}
 		hasFilters = true
 	}
-	if opts.MinDPS > 0 {
-		d := opts.MinDPS
+	if opts.MinDPS > 0 || opts.MaxDPS > 0 {
 		if filters.EquipmentFilters == nil {
 			filters.EquipmentFilters = &tradeapi.EquipmentFiltersSection{}
 		}
-		filters.EquipmentFilters.Filters.DPS = &tradeapi.MinMax{Min: &d}
+		mm := &tradeapi.MinMax{}
+		if opts.MinDPS > 0 {
+			d := opts.MinDPS
+			mm.Min = &d
+		}
+		if opts.MaxDPS > 0 && opts.MaxDPS >= opts.MinDPS {
+			d := opts.MaxDPS
+			mm.Max = &d
+		}
+		filters.EquipmentFilters.Filters.DPS = mm
 		hasFilters = true
 	}
 
@@ -285,16 +340,50 @@ func mapItemClassToCategory(itemClass string) string {
 		return "weapon.wand"
 	case "sceptres":
 		return "weapon.sceptre"
-	case "one hand maces":
+	case "one hand swords", "one-handed swords":
+		return "weapon.onesword"
+	case "two hand swords", "two-handed swords":
+		return "weapon.twosword"
+	case "one hand axes", "one-handed axes":
+		return "weapon.oneaxe"
+	case "two hand axes", "two-handed axes":
+		return "weapon.twoaxe"
+	case "one hand maces", "one-handed maces":
 		return "weapon.onemace"
-	case "two hand maces":
+	case "two hand maces", "two-handed maces":
 		return "weapon.twomace"
+	case "claws":
+		return "weapon.claw"
+	case "daggers":
+		return "weapon.dagger"
+	case "flails":
+		return "weapon.flail"
 	case "spears":
 		return "weapon.spear"
+	case "talismans":
+		return "weapon.talisman"
+	case "traps":
+		return "weapon.trap"
+	case "fishing rods":
+		return "weapon.rod"
+	case "life flasks":
+		return "flask.life"
+	case "mana flasks":
+		return "flask.mana"
+	case "charms":
+		return "flask.charm"
 	case "waystones":
 		return "map.waystone"
-	case "tablets":
+	case "tablets", "precursor tablets":
 		return "map.tablet"
+	case "expedition logbooks", "logbooks":
+		return "map.logbook"
+	case "trial coins", "djinn baryas":
+		return "map.barya"
+	case "inscribed ultimatums":
+		return "map.ultimatum"
+	case "relics":
+		return "sanctum.relic"
 	case "jewels":
 		return "jewel"
 	default:

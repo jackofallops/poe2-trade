@@ -141,13 +141,27 @@ func TestWaystoneQueryLocksExactTier(t *testing.T) {
 		Waystone:  &item.WaystoneStats{Tier: 15},
 	}
 
-	q := BuildQuery(ws, nil, QueryOptions{Status: "available"})
+	q := BuildQuery(ws, nil, QueryOptions{
+		Status:             "available",
+		MinWaystoneIIR:     80,
+		MinWaystoneDrop:    150,
+		MinWaystonePack:    20,
+		MinWaystoneRevives: 1,
+		MinMonsterEff:      30,
+		MinMonsterRarity:   35,
+	})
 	if q.Query.Filters == nil || q.Query.Filters.MapFilters == nil || q.Query.Filters.MapFilters.Filters.MapTier == nil {
 		t.Fatalf("expected map_tier filter, got %+v", q.Query.Filters)
 	}
-	mt := q.Query.Filters.MapFilters.Filters.MapTier
+	mf := q.Query.Filters.MapFilters.Filters
+	mt := mf.MapTier
 	if mt.Min == nil || mt.Max == nil || *mt.Min != 15 || *mt.Max != 15 {
 		t.Fatalf("expected exact tier min=15 max=15, got min=%v max=%v", mt.Min, mt.Max)
+	}
+	if mf.MapIIR == nil || *mf.MapIIR.Min != 80 || mf.MapBonus == nil || *mf.MapBonus.Min != 150 ||
+		mf.MapPackSize == nil || *mf.MapPackSize.Min != 20 || mf.MapRevives == nil || *mf.MapRevives.Min != 1 ||
+		mf.MapMagicMonsters == nil || *mf.MapMagicMonsters.Min != 30 || mf.MapRareMonsters == nil || *mf.MapRareMonsters.Min != 35 {
+		t.Fatalf("unexpected map_filters: %+v", mf)
 	}
 }
 
@@ -201,6 +215,25 @@ func TestInvertedPolarityModMatching(t *testing.T) {
 	}
 	if len(m.Mod.Values) != 1 || m.Mod.Values[0] != -20 {
 		t.Errorf("expected negated value -20, got %+v", m.Mod.Values)
+	}
+}
+
+func TestMagicTwoHandSwordCategoryMapping(t *testing.T) {
+	it := &item.Item{
+		ItemClass: "Two Hand Swords",
+		Rarity:    item.RarityMagic,
+		BaseType:  "Mercenary's Ornate Longsword of Ferocity",
+		Sockets:   1,
+	}
+	req := BuildQuery(it, nil, QueryOptions{Status: "available"})
+	if req.Query.Type != "" {
+		t.Errorf("expected empty Query.Type for Magic 2H sword, got %q", req.Query.Type)
+	}
+	if req.Query.Filters == nil || req.Query.Filters.TypeFilters == nil || req.Query.Filters.TypeFilters.Filters.Category == nil {
+		t.Fatalf("expected type_filters.category")
+	}
+	if got := req.Query.Filters.TypeFilters.Filters.Category.Option; got != "weapon.twosword" {
+		t.Errorf("expected weapon.twosword, got %q", got)
 	}
 }
 

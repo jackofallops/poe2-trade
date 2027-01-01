@@ -253,7 +253,8 @@ func isPropertySection(lines []string) bool {
 		"Critical Hit Chance:", "Attacks per Second:", "Weapon Range:",
 		"Armour:", "Evasion Rating:", "Energy Shield:", "Block chance:", "Spirit:",
 		"Waystone Tier:", "Map Tier:", "Revives Available:", "Magic Monsters:", "Rare Monsters:",
-		"Item Quantity:", "Item Rarity:", "Monster Pack Size:", "Waystone Drop Chance:",
+		"Monster Effectiveness:", "Monster Rarity:",
+		"Item Quantity:", "Item Rarity:", "Monster Pack Size:", "Pack Size:", "Waystone Drop Chance:",
 		"Area Level:", "Level:", "Stack Size:", "Item Level:", "Cost:", "Cast Time:",
 	}
 	matched := 0
@@ -332,16 +333,22 @@ func parseProperties(it *Item, lines []string) {
 			ensureDefence().BlockChance = parseFirstInt(line)
 		case strings.HasPrefix(line, "Spirit:"):
 			ensureDefence().Spirit = parseFirstInt(line)
-		case strings.HasPrefix(line, "Waystone Tier:"):
+		case strings.HasPrefix(line, "Waystone Tier:"), strings.HasPrefix(line, "Map Tier:"):
 			ensureWaystone().Tier = parseFirstInt(line)
 		case strings.HasPrefix(line, "Item Quantity:"):
 			ensureWaystone().ItemQuantity = parseFirstInt(line)
 		case strings.HasPrefix(line, "Item Rarity:"):
 			ensureWaystone().ItemRarity = parseFirstInt(line)
-		case strings.HasPrefix(line, "Monster Pack Size:"):
+		case strings.HasPrefix(line, "Monster Pack Size:"), strings.HasPrefix(line, "Pack Size:"):
 			ensureWaystone().PackSize = parseFirstInt(line)
 		case strings.HasPrefix(line, "Waystone Drop Chance:"):
 			ensureWaystone().DropChance = parseFirstInt(line)
+		case strings.HasPrefix(line, "Revives Available:"):
+			ensureWaystone().Revives = parseFirstInt(line)
+		case strings.HasPrefix(line, "Monster Effectiveness:"), strings.HasPrefix(line, "Magic Monsters:"):
+			ensureWaystone().MonsterEffectiveness = parseFirstInt(line)
+		case strings.HasPrefix(line, "Monster Rarity:"), strings.HasPrefix(line, "Rare Monsters:"):
+			ensureWaystone().MonsterRarity = parseFirstInt(line)
 		}
 	}
 }

@@ -15,8 +15,10 @@ extern void goOnDarwinHotkey(void);
 
 static BOOL gOverlayPinned = YES;
 static BOOL gAutoHide = YES;
+static BOOL gQuickQuoteMode = NO;
 static NSTimeInterval gLastShownAt = 0;
 static id gMouseMonitor = nil;
+static id gKeyMonitor = nil;
 static EventHotKeyRef gHotKeyRef = NULL;
 
 static NSWindow *poe2MainWindow(void) {
@@ -26,20 +28,42 @@ static NSWindow *poe2MainWindow(void) {
 			return w;
 		}
 	}
+	// Fallback for frameless windows if title is cleared by the OS: pick first non-status-bar window.
+	for (NSWindow *w in [NSApp windows]) {
+		NSString *cls = NSStringFromClass([w class]);
+		if (![cls containsString:@"StatusBar"] && [w contentView] != nil) {
+			return w;
+		}
+	}
 	return nil;
 }
 
-static void poe2AutoHideIfOutside(void) {
+static void poe2HandleGlobalInput(NSEvent *event) {
 	NSWindow *win = poe2MainWindow();
-	if (!gAutoHide || !win || ![win isVisible]) {
+	if (!win || ![win isVisible]) {
 		return;
 	}
 	if ([[NSProcessInfo processInfo] systemUptime] - gLastShownAt < 0.25) {
 		return;
 	}
-	NSPoint mouseLoc = [NSEvent mouseLocation];
-	if (!NSPointInRect(mouseLoc, [win frame])) {
+
+	// Quick-Quote is purely informational: dismiss on ANY mouse button click or key press (never mouse move).
+	if (gQuickQuoteMode) {
 		[win orderOut:nil];
+		gQuickQuoteMode = NO;
+		return;
+	}
+
+	// Full UI mode: dismiss only on mouse clicks outside the overlay frame when AutoHide is enabled.
+	if (!gAutoHide) {
+		return;
+	}
+	NSEventType t = [event type];
+	if (t == NSEventTypeLeftMouseDown || t == NSEventTypeRightMouseDown || t == NSEventTypeOtherMouseDown) {
+		NSPoint mouseLoc = [NSEvent mouseLocation];
+		if (!NSPointInRect(mouseLoc, [win frame])) {
+			[win orderOut:nil];
+		}
 	}
 }
 
@@ -84,7 +108,6 @@ static int poe2HasAccessibility(void) {
 }
 
 static void poe2SendCopyKey(int useCmd) {
-	// Wait briefly if the user is still holding Cmd from Cmd+E so PoE 2 receives a clean copy chord.
 	for (int i = 0; i < 15; i++) {
 		CGEventFlags cur = CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState);
 		if ((cur & kCGEventFlagMaskCommand) == 0) {
@@ -111,34 +134,78 @@ static void poe2SendCopyKey(int useCmd) {
 	CFRelease(src);
 }
 
-static void poe2EnsureMouseMonitor(void) {
-	if (gMouseMonitor != nil) return;
-	gMouseMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
-		handler:^(NSEvent *event) {
-			dispatch_async(dispatch_get_main_queue(), ^{
-				poe2AutoHideIfOutside();
-			});
-		}];
+static void poe2EnsureInputMonitor(void) {
+	// Keep mouse-button and key-down monitors SEPARATE: macOS delivers global mouse-down
+	// events without Accessibility permission, whereas combining NSEventMaskKeyDown into the
+	// same monitor causes macOS to suppress ALL events when Accessibility isn't granted.
+	if (gMouseMonitor == nil) {
+		NSEventMask mouseMask = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+		gMouseMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:mouseMask
+			handler:^(NSEvent *event) {
+				dispatch_async(dispatch_get_main_queue(), ^{
+					poe2HandleGlobalInput(event);
+				});
+			}];
+	}
+	if (gKeyMonitor == nil) {
+		gKeyMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+			handler:^(NSEvent *event) {
+				dispatch_async(dispatch_get_main_queue(), ^{
+					poe2HandleGlobalInput(event);
+				});
+			}];
+	}
 }
 
-static void poe2PositionTopLeft(NSWindow *win) {
-	if (!win) return;
+static NSScreen *poe2ActiveScreen(void) {
 	NSPoint mouse = [NSEvent mouseLocation];
-	NSScreen *target = [NSScreen mainScreen];
 	for (NSScreen *scr in [NSScreen screens]) {
 		if (NSPointInRect(mouse, [scr frame])) {
-			target = scr;
-			break;
+			return scr;
 		}
 	}
+	return [NSScreen mainScreen];
+}
+
+static void poe2PositionTopLeft(NSWindow *win, CGFloat width, CGFloat height) {
+	if (!win) return;
+	NSScreen *target = poe2ActiveScreen();
 	if (!target) return;
 	NSRect vf = [target visibleFrame];
-	NSRect f = [win frame];
 	const CGFloat margin = 16.0;
 	CGFloat x = vf.origin.x + margin;
-	CGFloat y = vf.origin.y + vf.size.height - f.size.height - margin;
+	CGFloat y = vf.origin.y + vf.size.height - height - margin;
 	if (y < vf.origin.y) y = vf.origin.y;
-	[win setFrameOrigin:NSMakePoint(x, y)];
+	[win setFrame:NSMakeRect(x, y, width, height) display:YES animate:NO];
+}
+
+static void poe2PositionNearCursor(NSWindow *win, CGFloat width, CGFloat height) {
+	if (!win) return;
+	NSScreen *target = poe2ActiveScreen();
+	if (!target) return;
+	NSRect vf = [target visibleFrame];
+	NSPoint mouse = [NSEvent mouseLocation];
+	const CGFloat offset = 20.0;
+	const CGFloat pad = 12.0;
+
+	// Place to the right and slightly below the cursor; flip if near right/bottom screen edge.
+	CGFloat x = mouse.x + offset;
+	if (x + width + pad > vf.origin.x + vf.size.width) {
+		x = mouse.x - width - offset;
+	}
+	if (x < vf.origin.x + pad) {
+		x = vf.origin.x + pad;
+	}
+
+	CGFloat y = mouse.y - height + 24.0;
+	if (y < vf.origin.y + pad) {
+		y = vf.origin.y + pad;
+	}
+	if (y + height + pad > vf.origin.y + vf.size.height) {
+		y = vf.origin.y + vf.size.height - height - pad;
+	}
+
+	[win setFrame:NSMakeRect(x, y, width, height) display:YES animate:NO];
 }
 
 static void poe2ApplyPanelLevel(NSWindow *win, BOOL pinned) {
@@ -160,29 +227,52 @@ static void poe2ApplyPanelLevel(NSWindow *win, BOOL pinned) {
 static void poe2SetAutoHide(int enabled) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		gAutoHide = (enabled != 0);
-		poe2EnsureMouseMonitor();
+		poe2EnsureInputMonitor();
 	});
 }
 
 static void poe2ElevateOverlay(int enabled) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		gOverlayPinned = (enabled != 0);
-		poe2EnsureMouseMonitor();
+		poe2EnsureInputMonitor();
 		NSWindow *win = poe2MainWindow();
 		if (win) {
 			poe2ApplyPanelLevel(win, gOverlayPinned);
-			poe2PositionTopLeft(win);
+			if (!gQuickQuoteMode) {
+				NSRect f = [win frame];
+				poe2PositionTopLeft(win, f.size.width, f.size.height);
+			}
 		}
 	});
 }
 
-static void poe2ShowOverGame(void) {
+static void poe2ShowFullUI(int width, int height) {
 	dispatch_async(dispatch_get_main_queue(), ^{
-		poe2EnsureMouseMonitor();
+		poe2EnsureInputMonitor();
 		NSWindow *win = poe2MainWindow();
 		if (win) {
+			gQuickQuoteMode = NO;
+			[win setIgnoresMouseEvents:NO];
 			poe2ApplyPanelLevel(win, gOverlayPinned);
-			poe2PositionTopLeft(win);
+			poe2PositionTopLeft(win, (CGFloat)width, (CGFloat)height);
+			gLastShownAt = [[NSProcessInfo processInfo] systemUptime];
+			if (![win isOnActiveSpace]) {
+				[win orderOut:nil];
+			}
+			[win orderFrontRegardless];
+		}
+	});
+}
+
+static void poe2ShowQuickQuote(int width, int height) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		poe2EnsureInputMonitor();
+		NSWindow *win = poe2MainWindow();
+		if (win) {
+			gQuickQuoteMode = YES;
+			[win setIgnoresMouseEvents:YES];
+			poe2ApplyPanelLevel(win, YES);
+			poe2PositionNearCursor(win, (CGFloat)width, (CGFloat)height);
 			gLastShownAt = [[NSProcessInfo processInfo] systemUptime];
 			if (![win isOnActiveSpace]) {
 				[win orderOut:nil];
@@ -194,8 +284,10 @@ static void poe2ShowOverGame(void) {
 
 static void poe2HideOverlay(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
+		gQuickQuoteMode = NO;
 		NSWindow *win = poe2MainWindow();
 		if (win) {
+			[win setIgnoresMouseEvents:NO];
 			[win orderOut:nil];
 		}
 	});
@@ -214,6 +306,12 @@ static int poe2IsOverlayVisible(void) {
 	}
 	return vis;
 }
+
+static long poe2PasteboardChangeCount(void) {
+	@autoreleasepool {
+		return (long)[[NSPasteboard generalPasteboard] changeCount];
+	}
+}
 */
 import "C"
 
@@ -226,6 +324,10 @@ func platformInit() {}
 func platformHooks() overlay.PlatformHooks {
 	return overlay.PlatformHooks{
 		HotkeyLabel: "Cmd+E",
+		CopyLabel:   "Ctrl+C",
+		ClipboardChangeCount: func() int64 {
+			return int64(C.poe2PasteboardChangeCount())
+		},
 		Elevate: func(enabled bool) {
 			if enabled {
 				C.poe2ElevateOverlay(1)
@@ -240,8 +342,11 @@ func platformHooks() overlay.PlatformHooks {
 				C.poe2SetAutoHide(0)
 			}
 		},
-		ShowOverGame: func() {
-			C.poe2ShowOverGame()
+		ShowFullUI: func(w, h int) {
+			C.poe2ShowFullUI(C.int(w), C.int(h))
+		},
+		ShowQuickQuote: func(w, h int) {
+			C.poe2ShowQuickQuote(C.int(w), C.int(h))
 		},
 		Hide: func() {
 			C.poe2HideOverlay()

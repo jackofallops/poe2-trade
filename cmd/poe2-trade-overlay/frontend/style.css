@@ -44,6 +44,7 @@ body {
   background:
     radial-gradient(ellipse at 50% 0%, rgba(138, 98, 46, 0.14) 0%, transparent 55%),
     linear-gradient(180deg, #0e0c0f 0%, #09080a 100%);
+  border: 1px solid var(--border-bronze);
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -51,7 +52,103 @@ body {
   user-select: none;
 }
 
-/* Top Bar */
+body.mode-quickquote .topbar,
+body.mode-quickquote .tabs,
+body.mode-quickquote .content,
+body.mode-quickquote .statusbar {
+  display: none !important;
+}
+
+body.mode-quickquote #quickquote-view {
+  display: flex !important;
+}
+
+/* Purely Informational Quick-Quote HUD */
+.qq-card {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  background: rgba(9, 8, 10, 0.97);
+  pointer-events: none;
+}
+.qq-header {
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(200, 164, 100, 0.35);
+  text-align: center;
+}
+.qq-header.rarity-Normal { background: linear-gradient(180deg, #2b2a2f 0%, #17161a 100%); color: var(--rarity-normal); }
+.qq-header.rarity-Magic { background: linear-gradient(180deg, #1b2447 0%, #10152b 100%); color: var(--rarity-magic); }
+.qq-header.rarity-Rare { background: linear-gradient(180deg, #3a2f15 0%, #1b160b 100%); color: var(--rarity-rare); }
+.qq-header.rarity-Unique { background: linear-gradient(180deg, #422110 0%, #1c0f08 100%); color: var(--rarity-unique); }
+.qq-header.rarity-Currency { background: linear-gradient(180deg, #31291d 0%, #18140e 100%); color: var(--rarity-currency); }
+.qq-header.rarity-Gem { background: linear-gradient(180deg, #123332 0%, #091a1a 100%); color: var(--rarity-gem); }
+
+.qq-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qq-sub {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.qq-body {
+  flex: 1;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+.qq-price {
+  text-align: center;
+  padding: 5px 8px;
+  background: linear-gradient(90deg, rgba(48, 36, 18, 0.8) 0%, rgba(22, 17, 12, 0.92) 100%);
+  border: 1px solid var(--border-bronze);
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.qq-price-main {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+.qq-price-sub {
+  font-size: 10px;
+  color: #c9b58f;
+  margin-top: 1px;
+}
+.qq-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.qq-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 6px;
+  background: rgba(24, 20, 18, 0.72);
+  border-radius: 2px;
+}
+.qq-footer {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border-stone);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* Top Bar (draggable on frameless Full UI) */
 .topbar {
   display: flex;
   align-items: center;
@@ -61,6 +158,10 @@ body {
   border-bottom: 1px solid var(--border-bronze);
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.8), 0 2px 10px rgba(0, 0, 0, 0.55);
   gap: 8px;
+  --wails-draggable: drag;
+}
+.topbar-controls, .topbar select, .topbar button, .topbar label {
+  --wails-draggable: no-drag;
 }
 
 .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -316,6 +417,26 @@ kbd {
 .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 
 /* Modifiers List */
+.ws-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.ws-filter-item {
+  display: grid;
+  grid-template-columns: 18px 1fr 58px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(42, 32, 18, 0.65) 0%, rgba(18, 15, 13, 0.9) 100%);
+  border: 1px solid var(--border-bronze);
+  font-size: 11px;
+  color: var(--gold-bright);
+}
+.ws-filter-item label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .mod-list { display: flex; flex-direction: column; gap: 4px; }
 
 .mod-row {

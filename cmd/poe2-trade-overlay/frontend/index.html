@@ -7,6 +7,22 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- PURELY INFORMATIONAL QUICK-QUOTE HUD (Cmd+C / Ctrl+C) -->
+  <div id="quickquote-view" class="qq-card hidden">
+    <div id="qq-header" class="qq-header">
+      <div id="qq-title" class="qq-title"></div>
+      <div id="qq-sub" class="qq-sub"></div>
+    </div>
+    <div id="qq-body" class="qq-body">
+      <div id="qq-price" class="qq-price">Checking market...</div>
+      <div id="qq-rows" class="qq-rows"></div>
+    </div>
+    <div class="qq-footer">
+      <span id="qq-hint">Cmd+E for full UI</span>
+      <span id="qq-rates-age"></span>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">
       <span class="brand-title">poe2-trade</span>
@@ -43,7 +59,7 @@
     <!-- PRICE CHECK TAB -->
     <section id="tab-check" class="panel active">
       <div id="empty-state" class="card empty-state">
-        <p class="empty-title">Hover an item in Path of Exile 2 and press <kbd id="hotkey-kbd">Cmd+E</kbd></p>
+        <p class="empty-title"><kbd id="copy-kbd">Ctrl+C</kbd> for Quick-Quote · <kbd id="hotkey-kbd">Cmd+E</kbd> for Full UI</p>
         <p class="muted" id="clip-status">Waiting for hotkey &amp; clipboard listener...</p>
       </div>
 
@@ -62,6 +78,10 @@
           <div class="section-row">
             <span class="section-label">Modifiers &amp; Filters</span>
             <div class="row-actions">
+              <label class="toggle-inline" title="Broad search: apply ±10% range (min -10%, max +10%) to numeric filter values">
+                <input type="checkbox" id="broad-toggle" />
+                <span>Broad (±10%)</span>
+              </label>
               <label class="toggle-inline">
                 <input type="checkbox" id="ilvl-toggle" />
                 <span>Min iLvl</span>
@@ -87,6 +107,7 @@
               <button id="open-trade-btn" class="btn hidden">Open on Trade Site</button>
             </div>
           </div>
+          <div id="waystone-filters" class="ws-filters hidden"></div>
           <div id="mod-list" class="mod-list"></div>
         </div>
 

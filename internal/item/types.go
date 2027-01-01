@@ -83,11 +83,14 @@ type DefenceStats struct {
 
 // WaystoneStats holds PoE 2 Waystone (map) properties.
 type WaystoneStats struct {
-	Tier         int `json:"tier,omitempty"`
-	ItemQuantity int `json:"item_quantity,omitempty"`
-	ItemRarity   int `json:"item_rarity,omitempty"`
-	PackSize     int `json:"pack_size,omitempty"`
-	DropChance   int `json:"drop_chance,omitempty"`
+	Tier                 int `json:"tier,omitempty"`
+	ItemQuantity         int `json:"item_quantity,omitempty"`
+	ItemRarity           int `json:"item_rarity,omitempty"`
+	PackSize             int `json:"pack_size,omitempty"`
+	DropChance           int `json:"drop_chance,omitempty"`
+	Revives              int `json:"revives,omitempty"`
+	MonsterEffectiveness int `json:"monster_effectiveness,omitempty"`
+	MonsterRarity        int `json:"monster_rarity,omitempty"`
 }
 
 // Requirements holds equip requirements.

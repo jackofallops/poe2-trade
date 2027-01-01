@@ -104,13 +104,19 @@ import { Call, Events } from "/wails/runtime.js";
       ? `${st.stat_count.toLocaleString()} stats cached${verSuffix}`
       : `Loading stats...${verSuffix}`;
     const hk = st.hotkey_label || "Cmd+E";
+    const ck = st.copy_label || "Cmd+C";
     $("hotkey-kbd").textContent = hk;
+    if ($("copy-kbd")) $("copy-kbd").textContent = ck;
+    if ($("qq-hint")) $("qq-hint").textContent = `${hk} for full UI`;
     if (st.needs_accessibility) {
-      $("clip-status").textContent = `Grant Accessibility permission to bin/poe2-overlay in System Settings for ${hk} auto-copy (Ctrl+C works immediately).`;
+      $("clip-status").textContent = `Copy an item in-game (${ck}) for Quick-Quote. Enable Accessibility for poe2-trade.app (or your terminal app if running via make run) for ${hk} auto-copy.`;
+      $("app-notice-text").textContent = `macOS Accessibility is not enabled — ${hk} cannot auto-copy hovered items. In System Settings → Privacy & Security → Accessibility, enable poe2-trade.app (remove & re-add if updated) or your terminal app when running via 'make run'.`;
+      $("notice-quit-btn").classList.add("hidden");
+      $("app-notice").classList.remove("hidden");
     } else if (st.hotkey_active) {
-      $("clip-status").textContent = `Global hotkey ${hk} active (Ctrl+C also works).`;
+      $("clip-status").textContent = `${ck} Quick-Quote & ${hk} Full UI active.`;
     } else if (st.clip_active) {
-      $("clip-status").textContent = `Clipboard watcher active — press Ctrl+C on any item in-game (${hk} unavailable).`;
+      $("clip-status").textContent = `${ck} Quick-Quote active (${hk} unavailable).`;
     } else {
       $("clip-status").textContent = "Clipboard watcher unavailable — use Manual Item Paste below.";
     }
@@ -200,14 +206,18 @@ import { Call, Events } from "/wails/runtime.js";
     const dpsWrap = $("dps-wrap");
     if (view.total_dps > 0) {
       const tol = state.config && state.config.roll_tolerance > 0 ? state.config.roll_tolerance : 0.85;
-      const minDps = Math.floor(view.total_dps * tol);
-      $("dps-label").textContent = `DPS ≥ ${minDps}`;
+      const broad = $("broad-toggle") && $("broad-toggle").checked;
+      const minDps = Math.floor(view.total_dps * (broad ? 0.90 : tol));
+      const maxDps = broad ? Math.ceil(view.total_dps * 1.10) : 0;
+      $("dps-label").textContent = maxDps > 0 ? `DPS ${minDps}–${maxDps}` : `DPS ≥ ${minDps}`;
       $("dps-toggle").dataset.minDps = String(minDps);
+      $("dps-toggle").dataset.maxDps = String(maxDps);
       $("dps-toggle").checked = false;
       dpsWrap.classList.remove("hidden");
     } else {
       $("dps-toggle").checked = false;
       $("dps-toggle").dataset.minDps = "0";
+      $("dps-toggle").dataset.maxDps = "0";
       dpsWrap.classList.add("hidden");
     }
 
@@ -223,8 +233,15 @@ import { Call, Events } from "/wails/runtime.js";
     if (view.total_dps > 0) {
       metrics.push(`DPS: ${view.total_dps.toFixed(1)} (${view.pdps.toFixed(0)}p / ${view.edps.toFixed(0)}e)`);
     }
-    if (it.waystone && it.waystone.tier) {
-      metrics.push(`Tier ${it.waystone.tier} · Qty +${it.waystone.item_quantity}%`);
+    if (it.waystone) {
+      const ws = it.waystone;
+      if (ws.tier) metrics.push(`Tier ${ws.tier}`);
+      if (ws.item_rarity) metrics.push(`IIR +${ws.item_rarity}%`);
+      if (ws.drop_chance) metrics.push(`Drop +${ws.drop_chance}%`);
+      if (ws.pack_size) metrics.push(`Pack +${ws.pack_size}%`);
+      if (ws.revives) metrics.push(`Revives ${ws.revives}`);
+      if (ws.monster_effectiveness) metrics.push(`Eff +${ws.monster_effectiveness}%`);
+      if (ws.monster_rarity) metrics.push(`MonRarity +${ws.monster_rarity}%`);
     }
     if (it.defence) {
       const d = it.defence;
@@ -234,7 +251,54 @@ import { Call, Events } from "/wails/runtime.js";
       if (d.energy_shield) metrics.push(`ES ${d.energy_shield}`);
       if (d.spirit) metrics.push(`Spirit ${d.spirit}`);
     }
-    $("item-metrics").textContent = metrics.join(" | ");
+    $("item-metrics").textContent = metrics.join(" · ");
+
+    // Render dedicated Waystone map_filters (IIR & Drop Chance auto-checked by default)
+    const wsBox = $("waystone-filters");
+    wsBox.innerHTML = "";
+    if (it.waystone) {
+      const ws = it.waystone;
+      const tol = state.config && state.config.roll_tolerance > 0 ? state.config.roll_tolerance : 0.85;
+      const defs = [
+        { key: "min_waystone_iir", label: `Item Rarity (+${ws.item_rarity}%)`, val: ws.item_rarity, min: Math.floor(ws.item_rarity * tol), checked: true },
+        { key: "min_waystone_drop", label: `Drop Chance (+${ws.drop_chance}%)`, val: ws.drop_chance, min: Math.floor(ws.drop_chance * tol), checked: true },
+        { key: "min_waystone_pack", label: `Pack Size (+${ws.pack_size}%)`, val: ws.pack_size, min: Math.floor(ws.pack_size * tol), checked: false },
+        { key: "min_waystone_revives", label: `Revives (${ws.revives})`, val: ws.revives, min: ws.revives, checked: false },
+        { key: "min_monster_eff", label: `Monster Eff. (+${ws.monster_effectiveness}%)`, val: ws.monster_effectiveness, min: Math.floor(ws.monster_effectiveness * tol), checked: false },
+        { key: "min_monster_rarity", label: `Monster Rarity (+${ws.monster_rarity}%)`, val: ws.monster_rarity, min: Math.floor(ws.monster_rarity * tol), checked: false },
+      ];
+      let added = 0;
+      defs.forEach((d) => {
+        if (!d.val || d.val <= 0) return;
+        added++;
+        const el = document.createElement("div");
+        el.className = "ws-filter-item";
+        el.dataset.wsKey = d.key;
+        el.dataset.wsRaw = String(d.val);
+        el.dataset.wsDefaultMin = String(d.min > 0 ? d.min : d.val);
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = d.checked;
+        cb.id = `ws-cb-${d.key}`;
+
+        const lbl = document.createElement("label");
+        lbl.htmlFor = cb.id;
+        lbl.textContent = d.label;
+
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.className = "min-input";
+        const broad = $("broad-toggle") && $("broad-toggle").checked;
+        inp.value = String(broad ? Math.floor(d.val * 0.90) : (d.min > 0 ? d.min : d.val));
+
+        el.append(cb, lbl, inp);
+        wsBox.appendChild(el);
+      });
+      wsBox.classList.toggle("hidden", added === 0);
+    } else {
+      wsBox.classList.add("hidden");
+    }
 
     const list = $("mod-list");
     list.innerHTML = "";
@@ -262,7 +326,11 @@ import { Call, Events } from "/wails/runtime.js";
       minInput.className = "min-input";
       minInput.placeholder = "min";
       minInput.dataset.index = idx;
-      if (m.min !== undefined && m.min !== null) {
+      const broad = $("broad-toggle") && $("broad-toggle").checked;
+      if (broad && m.value !== undefined && m.value !== null && m.value > 0) {
+        minInput.value = Math.floor(m.value * 0.90);
+        minInput.title = `Broad ±10%: ${Math.floor(m.value * 0.90)} – ${Math.ceil(m.value * 1.10)}`;
+      } else if (m.min !== undefined && m.min !== null) {
         minInput.value = m.min;
       }
       if (!m.matched) minInput.disabled = true;
@@ -276,6 +344,55 @@ import { Call, Events } from "/wails/runtime.js";
     }
   }
 
+  function applyBroadToggle() {
+    if (!state.currentView) return;
+    const broad = $("broad-toggle") && $("broad-toggle").checked;
+    const tol = state.config && state.config.roll_tolerance > 0 ? state.config.roll_tolerance : 0.85;
+
+    // Update mod min inputs
+    const mods = state.currentView.mods || [];
+    document.querySelectorAll("#mod-list .mod-row").forEach((row, idx) => {
+      const m = mods[idx];
+      const minEl = row.querySelector(".min-input");
+      if (!m || !minEl) return;
+      if (broad && m.value !== undefined && m.value !== null && m.value > 0) {
+        const lo = Math.floor(m.value * 0.90);
+        const hi = Math.ceil(m.value * 1.10);
+        minEl.value = lo;
+        minEl.title = `Broad ±10%: ${lo} – ${hi}`;
+      } else {
+        minEl.value = m.min !== undefined && m.min !== null ? m.min : "";
+        minEl.title = "";
+      }
+    });
+
+    // Update waystone min inputs
+    document.querySelectorAll("#waystone-filters .ws-filter-item").forEach((el) => {
+      const inp = el.querySelector(".min-input");
+      const raw = parseInt(el.dataset.wsRaw || "0", 10);
+      if (!inp || !Number.isFinite(raw) || raw <= 0) return;
+      if (broad) {
+        const lo = Math.floor(raw * 0.90);
+        const hi = Math.ceil(raw * 1.10);
+        inp.value = String(lo);
+        inp.title = `Broad ±10%: ${lo} – ${hi}`;
+      } else {
+        inp.value = el.dataset.wsDefaultMin || String(raw);
+        inp.title = "";
+      }
+    });
+
+    // Update DPS label/bounds
+    if (state.currentView.total_dps > 0) {
+      const d = state.currentView.total_dps;
+      const minDps = Math.floor(d * (broad ? 0.90 : tol));
+      const maxDps = broad ? Math.ceil(d * 1.10) : 0;
+      $("dps-label").textContent = maxDps > 0 ? `DPS ${minDps}–${maxDps}` : `DPS ≥ ${minDps}`;
+      $("dps-toggle").dataset.minDps = String(minDps);
+      $("dps-toggle").dataset.maxDps = String(maxDps);
+    }
+  }
+
   async function runSearch() {
     if (!state.currentView || !svc()) return;
     $("results-card").classList.remove("hidden");
@@ -284,6 +401,7 @@ import { Call, Events } from "/wails/runtime.js";
     $("listings-body").innerHTML = `<tr><td colspan="5" class="muted">Searching PoE 2 trade...</td></tr>`;
     setStatus("Querying GGG trade2 API...");
 
+    const broad = $("broad-toggle") && $("broad-toggle").checked;
     const filters = [];
     const mods = state.currentView.mods || [];
     document.querySelectorAll("#mod-list .mod-row").forEach((row, idx) => {
@@ -292,9 +410,17 @@ import { Call, Events } from "/wails/runtime.js";
       const cb = row.querySelector('input[type="checkbox"]');
       const minEl = row.querySelector(".min-input");
       const minVal = minEl.value !== "" ? parseFloat(minEl.value) : null;
+      let maxVal = null;
+      if (broad && m.value !== undefined && m.value !== null && m.value > 0) {
+        const hi = Math.ceil(m.value * 1.10);
+        if (!Number.isFinite(minVal) || hi >= minVal) {
+          maxVal = hi;
+        }
+      }
       filters.push({
         stat_id: m.stat_id,
         min: Number.isFinite(minVal) ? minVal : null,
+        max: maxVal,
         enabled: cb.checked,
       });
     });
@@ -302,6 +428,41 @@ import { Call, Events } from "/wails/runtime.js";
     try {
       const it = state.currentView.item;
       const minDps = $("dps-toggle").checked ? parseFloat($("dps-toggle").dataset.minDps || "0") : 0;
+      const maxDps = $("dps-toggle").checked && broad ? parseFloat($("dps-toggle").dataset.maxDps || "0") : 0;
+      const wsPayload = {
+        min_waystone_iir: 0,
+        max_waystone_iir: 0,
+        min_waystone_drop: 0,
+        max_waystone_drop: 0,
+        min_waystone_pack: 0,
+        max_waystone_pack: 0,
+        min_waystone_revives: 0,
+        max_waystone_revives: 0,
+        min_monster_eff: 0,
+        max_monster_eff: 0,
+        min_monster_rarity: 0,
+        max_monster_rarity: 0,
+      };
+      document.querySelectorAll("#waystone-filters .ws-filter-item").forEach((el) => {
+        const cb = el.querySelector('input[type="checkbox"]');
+        const inp = el.querySelector(".min-input");
+        const k = el.dataset.wsKey;
+        if (cb && cb.checked && inp && k in wsPayload) {
+          const v = parseInt(inp.value, 10);
+          if (Number.isFinite(v) && v > 0) {
+            wsPayload[k] = v;
+            if (broad) {
+              const raw = parseInt(el.dataset.wsRaw || "0", 10);
+              const maxKey = k.replace(/^min_/, "max_");
+              if (Number.isFinite(raw) && raw > 0 && maxKey in wsPayload) {
+                const hi = Math.ceil(raw * 1.10);
+                if (hi >= v) wsPayload[maxKey] = hi;
+              }
+            }
+          }
+        }
+      });
+
       const res = await svc().SearchItem({
         raw_text: state.currentView.raw_text,
         league: $("league-select").value,
@@ -310,6 +471,8 @@ import { Call, Events } from "/wails/runtime.js";
         include_quality: $("quality-toggle").checked,
         min_sockets: $("sockets-toggle").checked && it && it.sockets > 0 ? it.sockets : 0,
         min_dps: Number.isFinite(minDps) && minDps > 0 ? minDps : 0,
+        max_dps: Number.isFinite(maxDps) && maxDps > 0 ? maxDps : 0,
+        ...wsPayload,
         corrupted_mode: $("corrupted-select").value,
         filters,
       });
@@ -651,6 +814,10 @@ import { Call, Events } from "/wails/runtime.js";
   });
 
   $("search-btn").addEventListener("click", runSearch);
+  $("broad-toggle").addEventListener("change", () => {
+    applyBroadToggle();
+    runSearch();
+  });
   $("open-trade-btn").addEventListener("click", () => {
     if (state.tradeURL && svc()) svc().OpenURL(state.tradeURL);
   });
@@ -752,16 +919,143 @@ import { Call, Events } from "/wails/runtime.js";
     }
   });
 
+  let qqSeq = 0;
+
+  function setUIMode(mode) {
+    hideTooltip();
+    document.body.classList.toggle("mode-quickquote", mode === "quickquote");
+  }
+
+  async function renderQuickQuote(ev) {
+    if (!ev || !ev.view || !ev.view.item) return;
+    const seq = ++qqSeq;
+    const view = ev.view;
+    const it = view.item;
+
+    // Keep Full UI state hydrated so pressing Cmd+E/Alt+E immediately shows this item,
+    // without ever blocking Quick-Quote rendering if a DOM helper throws.
+    try {
+      renderParsedItem(view, false);
+    } catch (e) {
+      console.error("renderParsedItem error:", e);
+    }
+    setUIMode("quickquote");
+
+    $("qq-header").className = `qq-header rarity-${it.rarity}`;
+    $("qq-title").textContent = it.name ? `${it.name} — ${it.base_type}` : it.base_type;
+    const subParts = [it.rarity];
+    if (it.waystone && it.waystone.tier) {
+      subParts.push(`Tier ${it.waystone.tier}`);
+      if (it.waystone.item_rarity) subParts.push(`IIR +${it.waystone.item_rarity}%`);
+      if (it.waystone.drop_chance) subParts.push(`Drop +${it.waystone.drop_chance}%`);
+      if (it.waystone.pack_size) subParts.push(`Pack +${it.waystone.pack_size}%`);
+      if (it.waystone.revives) subParts.push(`Rev ${it.waystone.revives}`);
+    } else if (it.item_level) {
+      subParts.push(`iLvl ${it.item_level}`);
+    }
+    if (it.corrupted) subParts.push("Corrupted");
+    $("qq-sub").textContent = subParts.join(" · ");
+
+    const priceEl = $("qq-price");
+    const rowsEl = $("qq-rows");
+    rowsEl.innerHTML = "";
+
+    // 0ms Currency Exchange fast-path (no GGG search API hit!)
+    if (ev.instant_quote) {
+      const q = ev.instant_quote;
+      const divStr = q.divine_each > 0 ? ` · ${q.divine_each.toFixed(2)} div` : "";
+      const chaosStr = q.chaos_each > 0 ? ` · ${q.chaos_each.toFixed(1)} chaos` : "";
+      priceEl.innerHTML = `
+        <div class="qq-price-main">${q.exalt_each.toFixed(1)} ex${divStr}</div>
+        <div class="qq-price-sub">Currency Exchange${chaosStr}</div>
+      `;
+      if (q.stack_size > 1) {
+        const stackEx = q.exalt_each * q.stack_size;
+        const stackDiv = q.divine_each > 0 ? ` (${(q.divine_each * q.stack_size).toFixed(2)} div)` : "";
+        rowsEl.innerHTML = `<div class="qq-row"><span class="muted">Stack (${q.stack_size}×)</span><strong>${stackEx.toFixed(1)} ex${stackDiv}</strong></div>`;
+      }
+      $("qq-rates-age").textContent = `Rates ${formatRatesAge(q.updated_at)}`;
+      return;
+    }
+
+    priceEl.innerHTML = `<div class="qq-price-sub">Checking market...</div>`;
+    $("qq-rates-age").textContent = state.ratesUpdatedAt ? `Rates ${formatRatesAge(state.ratesUpdatedAt)}` : "";
+
+    const filters = (view.mods || [])
+      .filter((m) => m.matched && m.enabled && m.stat_id)
+      .map((m) => ({
+        stat_id: m.stat_id,
+        min: m.min !== undefined && m.min !== null ? m.min : null,
+        enabled: true,
+      }));
+
+    const isNormalBase = it.rarity === "Normal";
+    const tol = state.config && state.config.roll_tolerance > 0 ? state.config.roll_tolerance : 0.85;
+    const qqWsIIR = it.waystone && it.waystone.item_rarity > 0 ? Math.floor(it.waystone.item_rarity * tol) : 0;
+    const qqWsDrop = it.waystone && it.waystone.drop_chance > 0 ? Math.floor(it.waystone.drop_chance * tol) : 0;
+    try {
+      const res = await svc().SearchItem({
+        raw_text: view.raw_text,
+        league: $("league-select").value || (state.config ? state.config.league : ""),
+        status: state.config ? state.config.status : "available",
+        include_item_level: isNormalBase && it.item_level > 0,
+        include_quality: isNormalBase && it.quality > 20,
+        min_waystone_iir: qqWsIIR,
+        min_waystone_drop: qqWsDrop,
+        corrupted_mode: it.corrupted ? "true" : (isNormalBase ? "false" : "any"),
+        limit: 3,
+        filters,
+      });
+      if (seq !== qqSeq) return; // superseded by a newer copy
+
+      const s = res.summary;
+      const divRate = (s && s.DivineRate) || state.divineRate || 0;
+      if (s && s.Count > 0) {
+        const divPart = divRate > 0 ? ` · ${(s.Median / divRate).toFixed(2)} div` : "";
+        priceEl.innerHTML = `
+          <div class="qq-price-main">${s.Median.toFixed(1)} ex${divPart}</div>
+          <div class="qq-price-sub">Min ${s.Min.toFixed(1)} ex · Avg ${s.Mean.toFixed(1)} ex · ${res.total.toLocaleString()} listed</div>
+        `;
+      } else {
+        priceEl.innerHTML = `<div class="qq-price-sub">No exact comps (${res.total} total)</div>`;
+      }
+
+      const frag = document.createDocumentFragment();
+      (res.listings || []).slice(0, 3).forEach((l) => {
+        const row = document.createElement("div");
+        row.className = "qq-row";
+        const tag = l.instant_buyout ? "Instant" : "Whisper";
+        const norm = l.norm_exalt > 0 && !l.price_text.includes("exalted") ? ` (~${Math.round(l.norm_exalt)} ex)` : "";
+        row.innerHTML = `<strong>${escapeHTML(l.price_text)}${norm}</strong><span class="muted">${escapeHTML(l.age)} · ${tag}</span>`;
+        frag.appendChild(row);
+      });
+      rowsEl.replaceChildren(frag);
+      $("qq-rates-age").textContent = `Rates ${formatRatesAge(res.rates_updated_at || state.ratesUpdatedAt)}`;
+    } catch (err) {
+      if (seq !== qqSeq) return;
+      const msg = String(err || "unknown error").replace(/^Error:\s*/i, "");
+      const shortMsg = msg.length > 90 ? msg.slice(0, 87) + "..." : msg;
+      priceEl.innerHTML = `<div class="qq-price-sub" title="${escapeHTML(msg)}">Lookup failed: ${escapeHTML(shortMsg)}</div>`;
+    }
+  }
+
   // Boot Wails v3 listeners (ES modules are deferred, so DOM is already parsed)
   const boot = async () => {
     onEvent("status:ready", applyStatus);
+    onEvent("clipboard:quickquote", renderQuickQuote);
     onEvent("clipboard:item", (view) => {
+      setUIMode("full");
       switchTab("check");
       renderParsedItem(view, state.config ? state.config.auto_search_on_copy : true);
     });
+    onEvent("ui:mode", (mode) => {
+      setUIMode(mode || "full");
+    });
     onEvent("trade:event", appendLogEvent);
     onEvent("app:notice", (msg) => {
+      setUIMode("full");
       $("app-notice-text").textContent = String(msg || "");
+      $("notice-quit-btn").classList.remove("hidden");
       $("app-notice").classList.remove("hidden");
     });
     try {

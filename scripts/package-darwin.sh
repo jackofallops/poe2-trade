@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.0}"
 APP_NAME="poe2-trade"
 APP_DIR="dist/${APP_NAME}.app"
-BIN_SRC="${BIN_SRC:-bin/poe2-overlay}"
+BIN_SRC="${BIN_SRC:-bin/poe2-trade-overlay}"
 
 if [[ ! -f "${BIN_SRC}" ]]; then
   echo "Binary ${BIN_SRC} not found; run 'make build-overlay' first." >&2

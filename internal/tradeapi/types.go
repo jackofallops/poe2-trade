@@ -212,7 +212,13 @@ type MapFiltersSection struct {
 }
 
 type MapFilterItems struct {
-	MapTier *MinMax `json:"map_tier,omitempty"`
+	MapTier          *MinMax `json:"map_tier,omitempty"`
+	MapIIR           *MinMax `json:"map_iir,omitempty"`
+	MapBonus         *MinMax `json:"map_bonus,omitempty"`
+	MapPackSize      *MinMax `json:"map_packsize,omitempty"`
+	MapRevives       *MinMax `json:"map_revives,omitempty"`
+	MapMagicMonsters *MinMax `json:"map_magic_monsters,omitempty"` // Monster Effectiveness
+	MapRareMonsters  *MinMax `json:"map_rare_monsters,omitempty"`  // Monster Rarity
 }
 
 type TradeFiltersSection struct {

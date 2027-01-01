@@ -21,19 +21,19 @@ Grab the latest archive for your OS from the [Releases](https://github.com/jacko
 > **Important (All Platforms):** Set Path of Exile 2's Display Mode to **Windowed Fullscreen** so the overlay can appear on top of the game.
 
 ### Windows (`poe2-trade-windows-amd64.zip`)
-1. Unzip the archive and double-click **`poe2-overlay.exe`**.
-2. In-game, hover over an item and press **`Alt+E`** (or **`Ctrl+C`**).
+1. Unzip the archive and double-click **`poe2-trade-overlay.exe`**.
+2. In-game, hover over an item and press **`Ctrl+C`** for Quick-Quote or **`Alt+E`** for the Full UI.
 3. Click anywhere back in the game (or press **`Esc`**) to hide the overlay.
 
 ### macOS (`poe2-trade-darwin-arm64.zip`, Apple Silicon)
 1. Unzip and drag **`poe2-trade.app`** into `/Applications`.
 2. **First launch:** Because the app is ad-hoc signed, right-click `poe2-trade.app` → **Open** → **Open** (or run `xattr -dr com.apple.quarantine /Applications/poe2-trade.app`).
-3. **Enable `Cmd+E` auto-copy:** Grant Accessibility permission to `poe2-trade.app` in **System Settings → Privacy & Security → Accessibility**. *(Without Accessibility, `Ctrl+C` still works immediately.)*
-4. In-game, hover over an item and press **`Cmd+E`** (or **`Ctrl+C`**).
+3. **Enable `Cmd+E` auto-copy:** Grant Accessibility permission to `poe2-trade.app` in **System Settings → Privacy & Security → Accessibility**. *(Without Accessibility, `Ctrl+C` Quick-Quote still works immediately.)*
+4. In-game, hover over an item and press **`Ctrl+C`** for Quick-Quote or **`Cmd+E`** for the Full UI.
 
 ### Linux (`poe2-trade-linux-amd64.tar.gz`)
-1. Extract and run `./poe2-overlay` (requires GTK 4 & WebKitGTK 6.0).
-2. On **X11 / XWayland**, press **`Alt+E`** or **`Ctrl+C`** over an item. On pure **Wayland**, press **`Ctrl+C`** (or use the Manual Item Paste box).
+1. Extract and run `./poe2-trade-overlay` (requires GTK 4 & WebKitGTK 6.0).
+2. On **X11 / XWayland**, press **`Ctrl+C`** for Quick-Quote or **`Alt+E`** for the Full UI. On pure **Wayland**, press **`Ctrl+C`** (or use the Manual Item Paste box).
 
 ### Optional: 1-Click "Travel to Hideout"
 - Without a session cookie, clicking **Travel to Hideout** opens the search on `pathofexile.com/trade2` in your browser.

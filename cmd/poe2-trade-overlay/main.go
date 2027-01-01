@@ -56,8 +56,10 @@ func main() {
 		Title:            "poe2-trade",
 		Width:            680,
 		Height:           740,
-		MinWidth:         500,
-		MinHeight:        480,
+		MinWidth:         280,
+		MinHeight:        140,
+		Hidden:           true,
+		Frameless:        true,
 		AlwaysOnTop:      true,
 		HideOnEscape:     true,
 		BackgroundColour: application.NewRGBA(11, 10, 12, 245),
@@ -113,6 +115,6 @@ func main() {
 	tray.SetMenu(trayMenu)
 
 	if err := app.Run(); err != nil {
-		log.Fatalf("poe2-overlay failed: %v", err)
+		log.Fatalf("poe2-trade-overlay failed: %v", err)
 	}
 }

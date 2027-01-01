@@ -220,7 +220,7 @@ Monsters deal 25% increased Damage`
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
-	if it.Waystone == nil || it.Waystone.Tier != 15 || it.Waystone.ItemRarity != 85 || it.Waystone.PackSize != 24 {
+	if it.Waystone == nil || it.Waystone.Tier != 15 || it.Waystone.ItemRarity != 85 || it.Waystone.PackSize != 24 || it.Waystone.Revives != 1 || it.Waystone.MonsterEffectiveness != 35 || it.Waystone.MonsterRarity != 40 {
 		t.Fatalf("unexpected waystone stats: %+v", it.Waystone)
 	}
 }

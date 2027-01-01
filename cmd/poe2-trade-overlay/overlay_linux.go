@@ -80,6 +80,7 @@ func platformInit() {}
 func platformHooks() overlay.PlatformHooks {
 	return overlay.PlatformHooks{
 		HotkeyLabel: "Alt+E",
+		CopyLabel:   "Ctrl+C",
 		RegisterHotkey: func(onTrigger func()) bool {
 			if C.poe2LinuxInitX11() == 0 {
 				return false

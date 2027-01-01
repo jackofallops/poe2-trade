@@ -61,24 +61,56 @@ type CheckRequest struct {
 	Status           string        `json:"status"`
 	IncludeItemLevel bool          `json:"include_item_level"`
 	IncludeQuality   bool          `json:"include_quality"`
-	MinSockets       int           `json:"min_sockets"`
-	MinDPS           float64       `json:"min_dps"`
-	CorruptedMode    string        `json:"corrupted_mode"` // "any", "true", "false"
+	MinSockets         int           `json:"min_sockets"`
+	MinDPS             float64       `json:"min_dps"`
+	MaxDPS             float64       `json:"max_dps,omitempty"`
+	MinWaystoneIIR     int           `json:"min_waystone_iir"`
+	MaxWaystoneIIR     int           `json:"max_waystone_iir,omitempty"`
+	MinWaystoneDrop    int           `json:"min_waystone_drop"`
+	MaxWaystoneDrop    int           `json:"max_waystone_drop,omitempty"`
+	MinWaystonePack    int           `json:"min_waystone_pack"`
+	MaxWaystonePack    int           `json:"max_waystone_pack,omitempty"`
+	MinWaystoneRevives int           `json:"min_waystone_revives"`
+	MaxWaystoneRevives int           `json:"max_waystone_revives,omitempty"`
+	MinMonsterEff      int           `json:"min_monster_eff"`
+	MaxMonsterEff      int           `json:"max_monster_eff,omitempty"`
+	MinMonsterRarity   int           `json:"min_monster_rarity"`
+	MaxMonsterRarity   int           `json:"max_monster_rarity,omitempty"`
+	CorruptedMode      string        `json:"corrupted_mode"` // "any", "true", "false"
+	Limit            int           `json:"limit,omitempty"`
 	Filters          []FilterInput `json:"filters"`
 }
 
 // PlatformHooks provides OS-specific in-game overlay window elevation, visibility,
 // global hotkey registration (Cmd+E on macOS, Alt+E on Windows/Linux), and synthetic copy.
 type PlatformHooks struct {
-	HotkeyLabel      string
-	Elevate          func(enabled bool)
-	SetAutoHide      func(enabled bool)
-	ShowOverGame     func()
-	Hide             func()
-	IsVisible        func() bool
-	RegisterHotkey   func(onTrigger func()) bool
-	SendCopy         func(useCmd bool)
-	HasAccessibility func() bool
+	HotkeyLabel          string
+	CopyLabel            string
+	Elevate              func(enabled bool)
+	SetAutoHide          func(enabled bool)
+	ShowFullUI           func(width, height int)
+	ShowQuickQuote       func(width, height int)
+	Hide                 func()
+	IsVisible            func() bool
+	RegisterHotkey       func(onTrigger func()) bool
+	SendCopy             func(useCmd bool)
+	HasAccessibility     func() bool
+	ClipboardChangeCount func() int64
+}
+
+// InstantCurrencyQuote provides an immediate 0ms price quote from the <=15m Currency Exchange RateTable.
+type InstantCurrencyQuote struct {
+	ExaltEach  float64 `json:"exalt_each"`
+	DivineEach float64 `json:"divine_each,omitempty"`
+	ChaosEach  float64 `json:"chaos_each,omitempty"`
+	StackSize  int     `json:"stack_size,omitempty"`
+	UpdatedAt  string  `json:"updated_at,omitempty"`
+}
+
+// QuickQuoteEvent is emitted on Cmd+C / Ctrl+C to show the compact informational Quick-Quote HUD.
+type QuickQuoteEvent struct {
+	View         *ParsedView           `json:"view"`
+	InstantQuote *InstantCurrencyQuote `json:"instant_quote,omitempty"`
 }
 
 // TooltipProp is a single property line in a hovered listing's PoE 2 tooltip.
@@ -168,10 +200,17 @@ type AppStatus struct {
 	ClipActive     bool              `json:"clip_active"`
 	HotkeyActive   bool              `json:"hotkey_active"`
 	HotkeyLabel    string            `json:"hotkey_label"`
+	CopyLabel      string            `json:"copy_label"`
 	NeedsAccess    bool              `json:"needs_accessibility"`
 }
 
-const ratesMaxAge = 15 * time.Minute
+const (
+	ratesMaxAge      = 15 * time.Minute
+	fullUIWidth      = 680
+	fullUIHeight     = 740
+	quickQuoteWidth  = 336
+	quickQuoteHeight = 224
+)
 
 // Service exposes the Go core engine to the Wails v3 frontend.
 type Service struct {
@@ -193,11 +232,12 @@ type Service struct {
 	rateTables     map[string]*currency.RateTable
 	digest         *currency.DigestResponse
 	ratesFetchedAt time.Time
-	clip           *ClipboardWatcher
+	clip         *ClipboardWatcher
 	hooks        PlatformHooks
 	logActive    bool
 	clipActive   bool
 	hotkeyActive bool
+	lastLoadedRaw string
 }
 
 // NewService creates a new overlay Service.
@@ -267,10 +307,10 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		s.clip = cw
 		s.clipActive = true
 		s.mu.Unlock()
-		log.Printf("[poe2-overlay] clipboard watcher active")
-		go cw.Watch(bgCtx, s.handleClipboardItem)
+		log.Printf("[poe2-trade-overlay] clipboard watcher active")
+		go cw.Watch(bgCtx, s.hooks.ClipboardChangeCount, s.handleClipboardQuickQuote)
 	} else {
-		log.Printf("[poe2-overlay] clipboard watcher init failed: %v", err)
+		log.Printf("[poe2-trade-overlay] clipboard watcher init failed: %v", err)
 	}
 
 	// Register global price-check hotkey (Cmd+E on macOS, Alt+E on Windows/Linux)
@@ -279,13 +319,22 @@ func (s *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 			s.mu.Lock()
 			s.hotkeyActive = true
 			s.mu.Unlock()
-			log.Printf("[poe2-overlay] global hotkey %s registered", s.hooks.HotkeyLabel)
+			log.Printf("[poe2-trade-overlay] global hotkey %s registered", s.hooks.HotkeyLabel)
 		} else {
-			log.Printf("[poe2-overlay] failed to register global hotkey %s", s.hooks.HotkeyLabel)
+			log.Printf("[poe2-trade-overlay] failed to register global hotkey %s", s.hooks.HotkeyLabel)
 		}
 	}
 	if s.hooks.HasAccessibility != nil {
-		log.Printf("[poe2-overlay] macOS Accessibility trusted=%v", s.hooks.HasAccessibility())
+		trusted := s.hooks.HasAccessibility()
+		log.Printf("[poe2-trade-overlay] macOS Accessibility trusted=%v", trusted)
+		if !trusted {
+			exe, _ := os.Executable()
+			if strings.Contains(exe, ".app/Contents/MacOS/") {
+				log.Printf("[poe2-trade-overlay] For %s auto-copy: enable poe2-trade.app in System Settings -> Privacy & Security -> Accessibility (if already listed from an older build, remove it with '-' and re-add with '+')", s.hooks.HotkeyLabel)
+			} else {
+				log.Printf("[poe2-trade-overlay] Running from terminal (%s): macOS grants Accessibility to your terminal app (Terminal/iTerm/Warp/VS Code), not bare binaries. Enable your terminal app in System Settings -> Privacy & Security -> Accessibility, or build and launch dist/poe2-trade.app via 'make package-darwin'", exe)
+			}
+		}
 	}
 
 	// Start Client.txt tailer if a valid path is configured/detected
@@ -400,107 +449,204 @@ func (s *Service) emitStatus() {
 	}
 }
 
-func (s *Service) handleClipboardItem(raw string) {
+// handleClipboardQuickQuote runs on Cmd+C / Ctrl+C to show the compact, purely informational Quick-Quote HUD.
+func (s *Service) handleClipboardQuickQuote(raw string) {
 	view, err := s.ParseItemText(raw)
 	if err != nil {
-		log.Printf("[poe2-overlay] clipboard item parse failed: %v", err)
+		log.Printf("[poe2-trade-overlay] clipboard item parse failed: %v", err)
 		return
 	}
-	log.Printf("[poe2-overlay] captured item: %s (%s | %s)", view.Item.BaseType, view.Item.Rarity, view.Item.ItemClass)
+	log.Printf("[poe2-trade-overlay] quick-quote: %s (%s | %s)", view.Item.BaseType, view.Item.Rarity, view.Item.ItemClass)
+
+	ev := QuickQuoteEvent{
+		View:         view,
+		InstantQuote: s.lookupInstantCurrencyQuote(view.Item),
+	}
+
 	s.mu.RLock()
 	app := s.app
 	win := s.win
-	showFn := s.hooks.ShowOverGame
+	showQQ := s.hooks.ShowQuickQuote
 	s.mu.RUnlock()
-	if showFn != nil {
-		showFn()
+
+	// Emit Quick-Quote payload BEFORE revealing the window so the WebView updates
+	// the title/price cleanly without flashing the previous item.
+	if app != nil {
+		app.Event.Emit("clipboard:quickquote", ev)
+	}
+	if showQQ != nil {
+		showQQ(quickQuoteWidth, quickQuoteHeight)
 	} else if win != nil {
+		win.SetSize(quickQuoteWidth, quickQuoteHeight)
+		win.Show()
+	}
+}
+
+// lookupInstantCurrencyQuote resolves a Currency item directly from the <=15m local RateTable (0ms, no search API call).
+func (s *Service) lookupInstantCurrencyQuote(it *item.Item) *InstantCurrencyQuote {
+	if it == nil || it.Rarity != item.RarityCurrency {
+		return nil
+	}
+	s.mu.Lock()
+	rt := s.rateTableLocked(s.cfg.League)
+	resolver := s.nameResolver
+	updatedAt := ""
+	if !s.ratesFetchedAt.IsZero() {
+		updatedAt = s.ratesFetchedAt.Format(time.RFC3339)
+	}
+	s.mu.Unlock()
+	if rt == nil {
+		return nil
+	}
+
+	// Match BaseType (e.g. "Divine Orb", "Chaos Orb", "Exalted Orb") to canonical currency ID.
+	canonID := matchCurrencyDisplayName(it.BaseType, resolver)
+	if canonID == "" {
+		return nil
+	}
+	exEach, ok := rt.Convert(1, canonID)
+	if !ok || exEach <= 0 {
+		return nil
+	}
+	q := &InstantCurrencyQuote{
+		ExaltEach: exEach,
+		StackSize: it.StackSize,
+		UpdatedAt: updatedAt,
+	}
+	if divRate, ok := rt.Convert(1, "divine"); ok && divRate > 0 {
+		q.DivineEach = exEach / divRate
+	}
+	if chaosRate, ok := rt.Convert(1, "chaos"); ok && chaosRate > 0 {
+		q.ChaosEach = exEach / chaosRate
+	}
+	return q
+}
+
+func matchCurrencyDisplayName(baseType string, resolver *currency.NameResolver) string {
+	want := strings.ToLower(strings.TrimSpace(baseType))
+	if want == "" {
+		return ""
+	}
+	candidates := []string{
+		"divine", "exalted", "chaos", "alch", "regal", "annul", "vaal", "chance",
+		"mirror", "artificers", "transmute", "aug", "scrap", "whetstone", "bauble", "gcp",
+		"fracturing-orb", "hinekoras-lock", "wisdom",
+		"greater-exalted-orb", "perfect-exalted-orb", "greater-chaos-orb", "perfect-chaos-orb",
+		"greater-regal-orb", "perfect-regal-orb",
+	}
+	for _, id := range candidates {
+		if strings.ToLower(resolver.Display(id)) == want {
+			return id
+		}
+	}
+	return ""
+}
+
+func (s *Service) showFullUIWithItem(view *ParsedView) {
+	if view != nil {
+		s.mu.Lock()
+		s.lastLoadedRaw = strings.TrimSpace(view.RawText)
+		s.mu.Unlock()
+	}
+
+	s.mu.RLock()
+	app := s.app
+	win := s.win
+	showFull := s.hooks.ShowFullUI
+	s.mu.RUnlock()
+
+	if showFull != nil {
+		showFull(fullUIWidth, fullUIHeight)
+	} else if win != nil {
+		win.SetSize(fullUIWidth, fullUIHeight)
 		win.SetPosition(16, 16)
 		win.Show()
 	}
 	if app != nil {
-		app.Event.Emit("clipboard:item", view)
+		if view != nil {
+			app.Event.Emit("clipboard:item", view)
+		} else {
+			app.Event.Emit("ui:mode", "full")
+		}
 	}
 }
 
 // handlePriceCheckHotkey runs when the user presses Cmd+E (macOS) or Alt+E (Windows/Linux).
-// It synthesizes a copy keystroke into the game to capture the hovered item; if an item is
-// captured, it parses and pops up the overlay. Otherwise it toggles the overlay window.
+// It opens the Full UI at top-left, capturing any hovered item first without triggering Quick-Quote.
 func (s *Service) handlePriceCheckHotkey() {
-	log.Printf("[poe2-overlay] hotkey %s triggered", s.hooks.HotkeyLabel)
+	log.Printf("[poe2-trade-overlay] hotkey %s triggered (full UI)", s.hooks.HotkeyLabel)
 	s.mu.RLock()
 	clip := s.clip
 	sendCopy := s.hooks.SendCopy
-	isVisible := s.hooks.IsVisible
-	showFn := s.hooks.ShowOverGame
-	hideFn := s.hooks.Hide
-	win := s.win
+	hasAccess := s.hooks.HasAccessibility
 	s.mu.RUnlock()
 
-	if clip != nil && sendCopy != nil {
-		sentinel := "__poe2_trade_probe__"
+	if clip != nil {
 		prev := clip.Read()
-		clip.Write(sentinel)
+		canSendCopy := sendCopy != nil && (hasAccess == nil || hasAccess())
 
-		// Try Ctrl+C first (PoE 2 default on Windows, Linux, and CrossOver/Wine),
-		// then fallback to Cmd+C (native macOS client).
 		var captured string
-		for _, useCmd := range []bool{false, true} {
-			sendCopy(useCmd)
-			deadline := time.Now().Add(180 * time.Millisecond)
-			for time.Now().Before(deadline) {
-				time.Sleep(20 * time.Millisecond)
-				cur := clip.Read()
-				if cur != "" && cur != sentinel {
-					captured = cur
+		if canSendCopy {
+			clip.SetSuppressAll(true)
+			sentinel := "__poe2_trade_probe__"
+			clip.Write(sentinel)
+
+			for _, useCmd := range []bool{false, true} {
+				sendCopy(useCmd)
+				deadline := time.Now().Add(180 * time.Millisecond)
+				for time.Now().Before(deadline) {
+					time.Sleep(20 * time.Millisecond)
+					cur := clip.Read()
+					if cur != "" && cur != sentinel {
+						captured = cur
+						break
+					}
+				}
+				if captured != "" {
 					break
 				}
 			}
-			if captured != "" {
-				break
+
+			if captured != "" && looksLikePoE2Item(captured) {
+				// Prevent the 1s macOS clipboard ticker from re-firing Quick-Quote on this item.
+				clip.SuppressNext(captured)
+				clip.SetSuppressAll(false)
+				if view, err := s.ParseItemText(captured); err == nil {
+					s.showFullUIWithItem(view)
+					return
+				}
+			}
+			if prev != "" && prev != sentinel {
+				clip.Write(prev)
+			}
+			clip.SetSuppressAll(false)
+		} else if os.Getenv("POE2_DEBUG") == "1" {
+			log.Printf("[DEBUG] %s cannot auto-copy (Accessibility not granted); checking existing clipboard", s.hooks.HotkeyLabel)
+		}
+
+		// Fallback: if the clipboard already holds a NEW PoE 2 item (e.g. user pressed Ctrl+C
+		// or Accessibility isn't granted yet), load and search it directly in Full UI.
+		// Avoid re-searching the exact same item over and over when Accessibility blocks auto-copy.
+		if prev != "" && looksLikePoE2Item(prev) {
+			s.mu.RLock()
+			alreadyLoaded := strings.TrimSpace(prev) == s.lastLoadedRaw
+			s.mu.RUnlock()
+			if !alreadyLoaded {
+				if view, err := s.ParseItemText(prev); err == nil {
+					s.showFullUIWithItem(view)
+					return
+				}
 			}
 		}
-
-		if captured != "" && looksLikePoE2Item(captured) {
-			s.handleClipboardItem(captured)
-			return
-		}
-		log.Printf("[poe2-overlay] hotkey copy did not capture a PoE 2 item (captured_len=%d)", len(captured))
-		// Restore previous clipboard if we didn't capture a PoE 2 item.
-		if prev != "" && prev != sentinel {
-			clip.Write(prev)
-		}
 	}
 
-	// No hovered item copied: toggle overlay visibility.
-	if isVisible != nil && isVisible() {
-		if hideFn != nil {
-			hideFn()
-		} else if win != nil {
-			win.Hide()
-		}
-		return
-	}
-	if showFn != nil {
-		showFn()
-	} else if win != nil {
-		win.SetPosition(16, 16)
-		win.Show()
-	}
+	// Open Full UI at top-left (retaining any previously loaded item).
+	s.showFullUIWithItem(nil)
 }
 
-// ShowOverlay brings the overlay window to the front at top-left.
+// ShowOverlay brings the Full UI window to the front at top-left.
 func (s *Service) ShowOverlay() {
-	s.mu.RLock()
-	win := s.win
-	showFn := s.hooks.ShowOverGame
-	s.mu.RUnlock()
-	if showFn != nil {
-		showFn()
-	} else if win != nil {
-		win.SetPosition(16, 16)
-		win.Show()
-	}
+	s.showFullUIWithItem(nil)
 }
 
 // NotifyVersionMismatch alerts the UI when a different binary version was launched
@@ -621,6 +767,7 @@ func (s *Service) GetStatus() AppStatus {
 		ClipActive:     s.clipActive,
 		HotkeyActive:   s.hotkeyActive,
 		HotkeyLabel:    s.hooks.HotkeyLabel,
+		CopyLabel:      s.hooks.CopyLabel,
 		NeedsAccess:    needsAccess,
 	}
 }
@@ -828,6 +975,7 @@ func (s *Service) ParseItemText(raw string) (*ParsedView, error) {
 func (s *Service) SearchItem(req CheckRequest) (*CheckResponse, error) {
 	parsed, err := item.Parse(req.RawText)
 	if err != nil {
+		log.Printf("[poe2-trade-overlay] search parse error: %v", err)
 		return nil, err
 	}
 
@@ -841,7 +989,11 @@ func (s *Service) SearchItem(req CheckRequest) (*CheckResponse, error) {
 	if status == "" {
 		status = s.cfg.Status
 	}
+	// SearchItem also supports a compact limit override (e.g. 3 for Quick-Quote).
 	limit := s.cfg.ResultLimit
+	if req.Limit > 0 {
+		limit = req.Limit
+	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -849,12 +1001,25 @@ func (s *Service) SearchItem(req CheckRequest) (*CheckResponse, error) {
 	s.mu.RUnlock()
 
 	query := matcher.BuildQuery(parsed, nil, matcher.QueryOptions{
-		Status:           status,
-		IncludeItemLevel: req.IncludeItemLevel,
-		IncludeQuality:   req.IncludeQuality,
-		MinSockets:       req.MinSockets,
-		MinDPS:           req.MinDPS,
-		CorruptedMode:    req.CorruptedMode,
+		Status:             status,
+		IncludeItemLevel:   req.IncludeItemLevel,
+		IncludeQuality:     req.IncludeQuality,
+		MinSockets:         req.MinSockets,
+		MinDPS:             req.MinDPS,
+		MaxDPS:             req.MaxDPS,
+		MinWaystoneIIR:     req.MinWaystoneIIR,
+		MaxWaystoneIIR:     req.MaxWaystoneIIR,
+		MinWaystoneDrop:    req.MinWaystoneDrop,
+		MaxWaystoneDrop:    req.MaxWaystoneDrop,
+		MinWaystonePack:    req.MinWaystonePack,
+		MaxWaystonePack:    req.MaxWaystonePack,
+		MinWaystoneRevives: req.MinWaystoneRevives,
+		MaxWaystoneRevives: req.MaxWaystoneRevives,
+		MinMonsterEff:      req.MinMonsterEff,
+		MaxMonsterEff:      req.MaxMonsterEff,
+		MinMonsterRarity:   req.MinMonsterRarity,
+		MaxMonsterRarity:   req.MaxMonsterRarity,
+		CorruptedMode:      req.CorruptedMode,
 	})
 
 	// Apply explicit user-selected filters from the UI (must be non-nil slice so JSON marshals as [] not null)
@@ -896,6 +1061,7 @@ func (s *Service) SearchItem(req CheckRequest) (*CheckResponse, error) {
 
 	sr, err := client.Search(ctx, league, query)
 	if err != nil {
+		log.Printf("[poe2-trade-overlay] search API error (league=%q item=%q): %v", league, parsed.BaseType, err)
 		return nil, err
 	}
 	trace.SearchResponse = sr
@@ -920,6 +1086,7 @@ func (s *Service) SearchItem(req CheckRequest) (*CheckResponse, error) {
 
 	listings, err := client.Fetch(ctx, sr.ID, ids)
 	if err != nil {
+		log.Printf("[poe2-trade-overlay] fetch API error (league=%q item=%q): %v", league, parsed.BaseType, err)
 		return nil, err
 	}
 	trace.FetchedRaw = listings
